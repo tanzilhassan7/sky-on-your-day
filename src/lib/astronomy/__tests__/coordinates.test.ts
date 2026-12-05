@@ -1,0 +1,191 @@
+import { describe, expect, it } from "vitest";
+import * as Astronomy from "astronomy-engine";
+import {
+  applyRotationMatrix,
+  eqjFromRaDec,
+  horizontalToAltAz,
+  horizontalToThree,
+  normalizeRaDeg,
+  threeToHorizontal,
+  unwrapRaDegPolyline,
+} from "../coordinates";
+import {
+  splitPolylineAtRaSeam,
+  toPositiveRaDeg,
+} from "../../../../scripts/build-sky-data";
+import starsData from "@/data/stars.json";
+import constellationsData from "@/data/constellations.json";
+import milkyWayData from "@/data/milky-way.json";
+import type {
+  ConstellationRecord,
+  MilkyWayLayer,
+  StarRecord,
+} from "../types";
+
+const stars = starsData as StarRecord[];
+const constellations = constellationsData as ConstellationRecord[];
+const milkyWay = milkyWayData as MilkyWayLayer[];
+
+describe("Axis mapping & coordinate transforms", () => {
+  it("maps Horizontal (x=N, y=W, z=Zenith) to Three.js (North=-Z, East=+X, Zenith=+Y)", () => {
+    expect(horizontalToThree({ x: 1, y: 0, z: 0 })).toEqual({
+      x: -0,
+      y: 0,
+      z: -1,
+    });
+    expect(horizontalToThree({ x: 0, y: -1, z: 0 })).toEqual({
+      x: 1,
+      y: 0,
+      z: -0,
+    });
+    expect(horizontalToThree({ x: -1, y: 0, z: 0 })).toEqual({
+      x: -0,
+      y: 0,
+      z: 1,
+    });
+    expect(horizontalToThree({ x: 0, y: 1, z: 0 })).toEqual({
+      x: -1,
+      y: 0,
+      z: -0,
+    });
+    expect(horizontalToThree({ x: 0, y: 0, z: 1 })).toEqual({
+      x: -0,
+      y: 1,
+      z: -0,
+    });
+  });
+
+  it("preserves right-handedness (det = +1) and round-trips horizontal <-> Three.js", () => {
+    const e1 = horizontalToThree({ x: 1, y: 0, z: 0 });
+    const e2 = horizontalToThree({ x: 0, y: 1, z: 0 });
+    const e3 = horizontalToThree({ x: 0, y: 0, z: 1 });
+    const det =
+      e1.x * (e2.y * e3.z - e2.z * e3.y) -
+      e1.y * (e2.x * e3.z - e2.z * e3.x) +
+      e1.z * (e2.x * e3.y - e2.y * e3.x);
+    expect(det).toBe(1);
+
+    const sample = { x: 0.42, y: -0.71, z: 0.56 };
+    const roundTrip = threeToHorizontal(horizontalToThree(sample));
+    expect(roundTrip.x).toBeCloseTo(sample.x, 12);
+    expect(roundTrip.y).toBeCloseTo(sample.y, 12);
+    expect(roundTrip.z).toBeCloseTo(sample.z, 12);
+  });
+
+  it("computes clockwise azimuth from North and altitude from horizontal vector", () => {
+    expect(horizontalToAltAz({ x: 1, y: 0, z: 0 })).toEqual({
+      altitudeDeg: 0,
+      azimuthDeg: 0,
+    });
+    expect(horizontalToAltAz({ x: 0, y: -1, z: 0 })).toEqual({
+      altitudeDeg: 0,
+      azimuthDeg: 90,
+    });
+    expect(horizontalToAltAz({ x: -1, y: 0, z: 0 })).toEqual({
+      altitudeDeg: 0,
+      azimuthDeg: 180,
+    });
+    expect(horizontalToAltAz({ x: 0, y: 1, z: 0 })).toEqual({
+      altitudeDeg: 0,
+      azimuthDeg: 270,
+    });
+    expect(horizontalToAltAz({ x: 0, y: 0, z: 1 }).altitudeDeg).toBeCloseTo(
+      90,
+      10
+    );
+  });
+
+  it("matches Astronomy.RotateVector for Rotation_EQJ_HOR", () => {
+    const date = new Date("2024-09-22T21:00:00Z");
+    const astroTime = Astronomy.MakeTime(date);
+    const observer = new Astronomy.Observer(35.6762, 139.6503, 0);
+    const rot = Astronomy.Rotation_EQJ_HOR(astroTime, observer);
+    const eqj = eqjFromRaDec(6.752481, -16.716116); // Sirius
+
+    const rotatedCustom = applyRotationMatrix(rot.rot, eqj);
+    const rotatedEngine = Astronomy.RotateVector(
+      rot,
+      new Astronomy.Vector(eqj.x, eqj.y, eqj.z, astroTime)
+    );
+
+    expect(rotatedCustom.x).toBeCloseTo(rotatedEngine.x, 12);
+    expect(rotatedCustom.y).toBeCloseTo(rotatedEngine.y, 12);
+    expect(rotatedCustom.z).toBeCloseTo(rotatedEngine.z, 12);
+  });
+});
+
+describe("Longitude conversion & 0/360 seam handling", () => {
+  it("converts negative d3-celestial longitudes to [0, 360) by adding 360", () => {
+    expect(normalizeRaDeg(0)).toBe(0);
+    expect(normalizeRaDeg(45.5)).toBe(45.5);
+    expect(normalizeRaDeg(-5.4658)).toBeCloseTo(354.5342, 6);
+    expect(normalizeRaDeg(-180)).toBe(180);
+    expect(toPositiveRaDeg(-0.1721)).toBeCloseTo(359.8279, 6);
+  });
+
+  it("splits polylines that cross the 0/360 RA boundary cleanly", () => {
+    const crossing: [number, number][] = [
+      [10, 30],
+      [350, 40], // crosses 0 -> 360 (true delta = -20 deg)
+    ];
+    const split = splitPolylineAtRaSeam(crossing);
+    expect(split).toHaveLength(2);
+    expect(split[0][0]).toEqual([10, 30]);
+    expect(split[0][1]).toEqual([0, 35]);
+    expect(split[1][0]).toEqual([360, 35]);
+    expect(split[1][1]).toEqual([350, 40]);
+
+    const nonCrossing: [number, number][] = [
+      [170, -50],
+      [182, -52],
+    ];
+    expect(splitPolylineAtRaSeam(nonCrossing)).toEqual([nonCrossing]);
+  });
+
+  it("unwraps RA polylines continuously across 0/360", () => {
+    const unwrapped = unwrapRaDegPolyline([
+      [354.5, 43],
+      [9.2, 33.7],
+    ]);
+    expect(unwrapped[0][0]).toBeCloseTo(354.5, 6);
+    expect(unwrapped[1][0]).toBeCloseTo(369.2, 6);
+  });
+});
+
+describe("Generated HYG & d3-celestial datasets", () => {
+  it("excludes the Sun (Sol) and keeps only stars with mag <= 6.5", () => {
+    expect(stars.length).toBeGreaterThan(8000);
+    expect(stars.some((s) => s.proper === "Sol")).toBe(false);
+    expect(stars.every((s) => s.mag <= 6.5)).toBe(true);
+    expect(stars.every((s) => s.ra >= 0 && s.ra < 24)).toBe(true);
+    expect(stars.every((s) => s.dec >= -90 && s.dec <= 90)).toBe(true);
+  });
+
+  it("stores constellation and Milky Way longitudes in [0, 360]", () => {
+    expect(constellations.length).toBe(89);
+    for (const c of constellations) {
+      expect(c.center[0]).toBeGreaterThanOrEqual(0);
+      expect(c.center[0]).toBeLessThan(360);
+      for (const poly of c.lines) {
+        for (const [ra, dec] of poly) {
+          expect(ra).toBeGreaterThanOrEqual(0);
+          expect(ra).toBeLessThanOrEqual(360);
+          expect(dec).toBeGreaterThanOrEqual(-90);
+          expect(dec).toBeLessThanOrEqual(90);
+        }
+      }
+    }
+
+    expect(milkyWay.length).toBe(5);
+    for (const layer of milkyWay) {
+      for (const poly of layer.polygons) {
+        for (const ring of poly) {
+          for (const [ra] of ring) {
+            expect(ra).toBeGreaterThanOrEqual(0);
+            expect(ra).toBeLessThan(360);
+          }
+        }
+      }
+    }
+  });
+});

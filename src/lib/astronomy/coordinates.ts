@@ -96,6 +96,27 @@ export function eqjToThree(eqj: Vec3, rotEqjHor: number[][]): Vec3 {
 }
 
 /**
+ * Returns row-major 4x4 matrix elements for THREE.Matrix4.set(...)
+ * transforming J2000 EQJ vectors directly into Three.js horizontal space
+ * (North = -Z, East = +X, Zenith = +Y).
+ */
+export function eqjToThreeMatrixElements(
+  rot: number[][]
+): [
+  number, number, number, number,
+  number, number, number, number,
+  number, number, number, number,
+  number, number, number, number
+] {
+  return [
+    -rot[0][1], -rot[1][1], -rot[2][1], 0,
+    rot[0][2], rot[1][2], rot[2][2], 0,
+    -rot[0][0], -rot[1][0], -rot[2][0], 0,
+    0, 0, 0, 1,
+  ];
+}
+
+/**
  * Computes geometric (unrefracted) altitude [-90, 90] and azimuth [0, 360)
  * (0=N, 90=E, 180=S, 270=W) from a horizontal vector (x=N, y=W, z=Zenith).
  */

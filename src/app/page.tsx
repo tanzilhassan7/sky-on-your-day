@@ -1,5 +1,5 @@
-import DiagnosticView from "@/components/DiagnosticView";
+import SkyViewerPhase2 from "@/components/SkyViewerPhase2";
 
 export default function Home() {
-  return <DiagnosticView />;
+  return <SkyViewerPhase2 />;
 }

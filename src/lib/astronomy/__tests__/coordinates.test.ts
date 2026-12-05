@@ -1,14 +1,18 @@
 import { describe, expect, it } from "vitest";
 import * as Astronomy from "astronomy-engine";
+import * as THREE from "three";
 import {
   applyRotationMatrix,
   eqjFromRaDec,
+  eqjToThree,
+  eqjToThreeMatrixElements,
   horizontalToAltAz,
   horizontalToThree,
   normalizeRaDeg,
   threeToHorizontal,
   unwrapRaDegPolyline,
 } from "../coordinates";
+import { bvToRgb } from "../color";
 import {
   splitPolylineAtRaSeam,
   toPositiveRaDeg,
@@ -111,6 +115,28 @@ describe("Axis mapping & coordinate transforms", () => {
     expect(rotatedCustom.x).toBeCloseTo(rotatedEngine.x, 12);
     expect(rotatedCustom.y).toBeCloseTo(rotatedEngine.y, 12);
     expect(rotatedCustom.z).toBeCloseTo(rotatedEngine.z, 12);
+  });
+
+  it("eqjToThreeMatrixElements matches eqjToThree via THREE.Matrix4", () => {
+    const date = new Date("2026-12-05T15:30:00Z");
+    const observer = new Astronomy.Observer(28.65195, 77.23149, 227);
+    const rot = Astronomy.Rotation_EQJ_HOR(Astronomy.MakeTime(date), observer);
+    const eqj = eqjFromRaDec(5.27815, 45.997991); // Capella
+
+    const direct = eqjToThree(eqj, rot.rot);
+    const mat = new THREE.Matrix4().set(...eqjToThreeMatrixElements(rot.rot));
+    const vec = new THREE.Vector3(eqj.x, eqj.y, eqj.z).applyMatrix4(mat);
+
+    expect(vec.x).toBeCloseTo(direct.x, 12);
+    expect(vec.y).toBeCloseTo(direct.y, 12);
+    expect(vec.z).toBeCloseTo(direct.z, 12);
+  });
+
+  it("maps B-V color index to blue-white for hot stars and amber for cool stars", () => {
+    const hot = bvToRgb(-0.25);
+    const cool = bvToRgb(1.65);
+    expect(hot[2]).toBeGreaterThan(hot[0]); // blue > red
+    expect(cool[0]).toBeGreaterThan(cool[2]); // red > blue
   });
 });
 

@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest";
+import * as Astronomy from "astronomy-engine";
+import starsData from "@/data/stars.json";
+import {
+  applyRotationMatrix,
+  eqjFromRaDec,
+  horizontalToAltAz,
+} from "../coordinates";
 import { computeSkyState } from "../skyState";
-import type { ObserverLocation } from "../types";
+import type { ObserverLocation, StarRecord } from "../types";
+
+const STARS = starsData as StarRecord[];
 
 const NORTHERN_LOCATIONS: ObserverLocation[] = [
   { name: "London", latitude: 51.5074, longitude: -0.1278, timezone: "Europe/London" },
@@ -12,6 +21,71 @@ const NORTHERN_LOCATIONS: ObserverLocation[] = [
 ];
 
 const DATES_FROM_2000 = ["2000-01-15", "2024-06-21", "2055-09-22", "2099-12-21"];
+
+function parseDmsToDeg(dms: string): number {
+  const match = /^([+-]?)(\d+)°(\d+)'([\d.]+)"$/.exec(dms.trim());
+  if (!match) {
+    throw new Error(`Invalid DMS string: ${dms}`);
+  }
+  const sign = match[1] === "-" ? -1 : 1;
+  const deg = Number(match[2]);
+  const min = Number(match[3]);
+  const sec = Number(match[4]);
+  return sign * (deg + min / 60 + sec / 3600);
+}
+
+function shortestSignedDegDiff(computed: number, reference: number): number {
+  return ((computed - reference + 540) % 360) - 180;
+}
+
+function findStarByHip(hip: number): StarRecord {
+  const star = STARS.find((s) => s.hip === hip);
+  if (!star) {
+    throw new Error(`Star HIP ${hip} not found in stars.json`);
+  }
+  return star;
+}
+
+interface StellariumStarCheck {
+  label: string;
+  hip: number;
+  stellariumAzDms: string;
+  stellariumAltDms: string;
+}
+
+function runStellariumCase(
+  caseName: string,
+  utcIso: string,
+  latitude: number,
+  longitude: number,
+  checks: StellariumStarCheck[]
+) {
+  const astroTime = Astronomy.MakeTime(new Date(utcIso));
+  const observer = new Astronomy.Observer(latitude, longitude, 0);
+  const rot = Astronomy.Rotation_EQJ_HOR(astroTime, observer);
+
+  const rows: string[] = [];
+  for (const check of checks) {
+    const star = findStarByHip(check.hip);
+    const eqj = eqjFromRaDec(star.ra, star.dec);
+    const hor = applyRotationMatrix(rot.rot, eqj);
+    const { azimuthDeg, altitudeDeg } = horizontalToAltAz(hor);
+
+    const refAz = parseDmsToDeg(check.stellariumAzDms);
+    const refAlt = parseDmsToDeg(check.stellariumAltDms);
+    const diffAz = shortestSignedDegDiff(azimuthDeg, refAz);
+    const diffAlt = altitudeDeg - refAlt;
+
+    rows.push(
+      `  ${check.label.padEnd(15)} | comp=(${azimuthDeg.toFixed(4)}°, ${altitudeDeg.toFixed(4)}°) | stell=(${refAz.toFixed(4)}°, ${refAlt.toFixed(4)}°) | diff=(${diffAz >= 0 ? "+" : ""}${diffAz.toFixed(4)}°, ${diffAlt >= 0 ? "+" : ""}${diffAlt.toFixed(4)}°)`
+    );
+
+    expect(Math.abs(diffAz)).toBeLessThanOrEqual(0.5);
+    expect(Math.abs(diffAlt)).toBeLessThanOrEqual(0.5);
+  }
+
+  console.log(`\n[${caseName} | ${utcIso} | (${latitude}, ${longitude})]\n${rows.join("\n")}`);
+}
 
 describe("Sky state & astronomy verification", () => {
   it("places Polaris altitude within 1 degree of observer latitude across northern locations (2000 onward)", () => {
@@ -69,8 +143,72 @@ describe("Sky state & astronomy verification", () => {
     expect(fullMoonSky.planets).toHaveLength(7);
   });
 
-  // Pending user-supplied Stellarium reference values (without atmospheric refraction)
-  it.todo("Stellarium reference case 1 (unrefracted) — awaiting user-supplied values");
-  it.todo("Stellarium reference case 2 (unrefracted) — awaiting user-supplied values");
-  it.todo("Stellarium reference case 3 (unrefracted) — awaiting user-supplied values");
+  it("Stellarium reference case 1 (unrefracted): Delhi, 2026-12-05 10:00:00 UTC", () => {
+    runStellariumCase("Case 1: Delhi", "2026-12-05T10:00:00Z", 28.65195, 77.23149, [
+      {
+        label: "Capella",
+        hip: 24608,
+        stellariumAzDms: `027°38'39.1"`,
+        stellariumAltDms: `-06°19'17.4"`,
+      },
+      {
+        label: "Aldebaran",
+        hip: 21421,
+        stellariumAzDms: `054°43'25.1"`,
+        stellariumAltDms: `-22°26'45.8"`,
+      },
+      {
+        label: "Polaris",
+        hip: 11767,
+        stellariumAzDms: `000°40'43.5"`,
+        stellariumAltDms: `+28°30'12.3"`,
+      },
+    ]);
+  });
+
+  it("Stellarium reference case 2 (unrefracted): Sydney, 2026-06-15 15:30:00 UTC", () => {
+    runStellariumCase("Case 2: Sydney", "2026-06-15T15:30:00Z", -33.86785, 151.20732, [
+      {
+        label: "Antares",
+        hip: 80763,
+        stellariumAzDms: `271°07'35.1"`,
+        stellariumAltDms: `+54°43'25.8"`,
+      },
+      {
+        label: "Spica",
+        hip: 65474,
+        stellariumAzDms: `262°31'03.2"`,
+        stellariumAltDms: `+09°12'33.1"`,
+      },
+      {
+        label: "Alpha Centauri",
+        hip: 71683,
+        stellariumAzDms: `215°48'41.5"`,
+        stellariumAltDms: `+39°52'04.3"`,
+      },
+    ]);
+  });
+
+  it("Stellarium reference case 3 (unrefracted): London, 1969-07-20 17:30:00 UTC", () => {
+    runStellariumCase("Case 3: London", "1969-07-20T17:30:00Z", 51.50853, -0.12574, [
+      {
+        label: "Vega",
+        hip: 91262,
+        stellariumAzDms: `070°52'26.6"`,
+        stellariumAltDms: `+36°06'21.6"`,
+      },
+      {
+        label: "Arcturus",
+        hip: 69673,
+        stellariumAzDms: `158°03'17.9"`,
+        stellariumAltDms: `+56°19'32.3"`,
+      },
+      {
+        label: "Altair",
+        hip: 97649,
+        stellariumAzDms: `079°34'07.1"`,
+        stellariumAltDms: `+02°56'36.0"`,
+      },
+    ]);
+  });
 });

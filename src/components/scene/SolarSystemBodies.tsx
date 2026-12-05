@@ -106,7 +106,7 @@ export default function SolarSystemBodies({
       {/* Moon with physically oriented Sun-lit phase */}
       {moon.altitudeDeg > -2 && (
         <mesh position={moonPos}>
-          <sphereGeometry args={[3.0, 32, 32]} />
+          <sphereGeometry args={[4.2, 36, 36]} />
           <shaderMaterial
             ref={moonMaterialRef}
             vertexShader={MOON_VERTEX_SHADER}

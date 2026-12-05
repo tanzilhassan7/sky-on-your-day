@@ -3,7 +3,6 @@
 import { useRef } from "react";
 import { Canvas } from "@react-three/fiber";
 import type { SkyState } from "@/lib/astronomy";
-import type { CardinalDirection } from "@/store/useSkyStore";
 import StarField from "./StarField";
 import SolarSystemBodies from "./SolarSystemBodies";
 import HorizonReference from "./HorizonReference";
@@ -16,7 +15,9 @@ import {
 interface SkyCanvasProps {
   sky: SkyState;
   showStars: boolean;
-  facing: CardinalDirection;
+  viewAzDeg: number;
+  viewAltDeg: number;
+  viewVersion: number;
   showTempLabels: boolean;
   onCameraAnglesChange?: (azDeg: number, altDeg: number) => void;
 }
@@ -24,7 +25,9 @@ interface SkyCanvasProps {
 export default function SkyCanvas({
   sky,
   showStars,
-  facing,
+  viewAzDeg,
+  viewAltDeg,
+  viewVersion,
   showTempLabels,
   onCameraAnglesChange,
 }: SkyCanvasProps) {
@@ -40,7 +43,12 @@ export default function SkyCanvas({
         style={{ width: "100%", height: "100%", display: "block" }}
       >
         <color attach="background" args={["#07080C"]} />
-        <BasicSkyCamera facing={facing} onAnglesChange={onCameraAnglesChange} />
+        <BasicSkyCamera
+          viewAzDeg={viewAzDeg}
+          viewAltDeg={viewAltDeg}
+          viewVersion={viewVersion}
+          onAnglesChange={onCameraAnglesChange}
+        />
         <StarField rotEqjHor={sky.rotEqjHor} visible={showStars} />
         <SolarSystemBodies
           sun={sky.sun}

@@ -102,9 +102,10 @@ export function useSkyOverlayLabels(
     }
 
     if (sky.moon.altitudeDeg > 0) {
+      const pct = Math.round(sky.moon.illuminatedFraction * 100);
       items.push({
         key: "body-Moon",
-        text: `Moon (${sky.moon.phaseName})`,
+        text: `Moon (${sky.moon.phaseName} · ${pct}%)`,
         kind: "body",
         pos: new THREE.Vector3(
           sky.moon.three.x * 175,

@@ -3,43 +3,37 @@
 import { useEffect, useRef } from "react";
 import * as THREE from "three";
 import { useFrame, useThree } from "@react-three/fiber";
-import type { CardinalDirection } from "@/store/useSkyStore";
 
-const CARDINAL_YAW: Record<CardinalDirection, number> = {
-  N: 0,
-  E: Math.PI / 2,
-  S: Math.PI,
-  W: (3 * Math.PI) / 2,
-};
-
-const DEFAULT_PITCH = (18 * Math.PI) / 180;
+const DEG2RAD = Math.PI / 180;
 
 interface BasicSkyCameraProps {
-  facing: CardinalDirection;
+  viewAzDeg: number;
+  viewAltDeg: number;
+  viewVersion: number;
   onAnglesChange?: (azDeg: number, altDeg: number) => void;
 }
 
 export default function BasicSkyCamera({
-  facing,
+  viewAzDeg,
+  viewAltDeg,
+  viewVersion,
   onAnglesChange,
 }: BasicSkyCameraProps) {
   const { camera, gl } = useThree();
-  const yawRef = useRef(CARDINAL_YAW[facing]);
-  const pitchRef = useRef(DEFAULT_PITCH);
+  const yawRef = useRef(viewAzDeg * DEG2RAD);
+  const pitchRef = useRef(viewAltDeg * DEG2RAD);
   const draggingRef = useRef(false);
   const lastPointerRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
   const lookTarget = useRef(new THREE.Vector3());
 
-  // Snap camera immediately when cardinal direction button/param changes
   useEffect(() => {
-    yawRef.current = CARDINAL_YAW[facing];
-    pitchRef.current = DEFAULT_PITCH;
+    yawRef.current = viewAzDeg * DEG2RAD;
+    pitchRef.current = viewAltDeg * DEG2RAD;
     if (onAnglesChange) {
-      const az = ((yawRef.current * 180) / Math.PI) % 360;
-      const alt = (pitchRef.current * 180) / Math.PI;
-      onAnglesChange(az < 0 ? az + 360 : az, alt);
+      const az = ((viewAzDeg % 360) + 360) % 360;
+      onAnglesChange(az, viewAltDeg);
     }
-  }, [facing, onAnglesChange]);
+  }, [viewAzDeg, viewAltDeg, viewVersion, onAnglesChange]);
 
   useEffect(() => {
     const dom = gl.domElement;

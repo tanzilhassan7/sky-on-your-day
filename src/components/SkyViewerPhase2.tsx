@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { computeSkyState } from "@/lib/astronomy";
 import {
+  CARDINAL_AZIMUTH,
   useSkyStore,
   type CardinalDirection,
 } from "@/store/useSkyStore";
@@ -18,15 +19,21 @@ export default function SkyViewerPhase2() {
     place,
     showStarsInDaytime,
     facing,
+    viewAzDeg,
+    viewAltDeg,
+    viewVersion,
     showTempLabels,
+    setDate,
+    setTime,
     setFacing,
+    setViewAngles,
     setShowStarsInDaytime,
     setShowTempLabels,
   } = useSkyStore();
 
   const [cameraAngles, setCameraAngles] = useState<{ az: number; alt: number }>({
     az: 0,
-    alt: 22,
+    alt: 18,
   });
 
   const mounted = useSyncExternalStore(
@@ -35,14 +42,30 @@ export default function SkyViewerPhase2() {
     () => false
   );
 
-  // Allow ?facing=N|E|S|W for direct cardinal verification
+  // Allow ?date=...&time=...&facing=N|E|S|W&az=...&alt=... for Phase 2 verification
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
+    const d = params.get("date");
+    const t = params.get("time");
+    if (d && /^\d{4}-\d{2}-\d{2}$/.test(d)) setDate(d);
+    if (t && /^\d{2}:\d{2}$/.test(t)) setTime(t);
+
     const f = params.get("facing")?.toUpperCase();
-    if (f === "N" || f === "E" || f === "S" || f === "W") {
-      setFacing(f);
+    const azParam = params.get("az");
+    const altParam = params.get("alt");
+    const parsedAlt =
+      altParam !== null && !Number.isNaN(Number(altParam))
+        ? Math.max(-10, Math.min(85, Number(altParam)))
+        : undefined;
+
+    if (azParam !== null && !Number.isNaN(Number(azParam))) {
+      setViewAngles(Number(azParam), parsedAlt ?? 18);
+    } else if (f === "N" || f === "E" || f === "S" || f === "W") {
+      setFacing(f, parsedAlt);
+    } else if (parsedAlt !== undefined) {
+      setViewAngles(CARDINAL_AZIMUTH.N, parsedAlt);
     }
-  }, [setFacing]);
+  }, [setDate, setTime, setFacing, setViewAngles]);
 
   const skyResult = useMemo(() => {
     if (!mounted) return { sky: null, error: null as string | null };
@@ -81,7 +104,9 @@ export default function SkyViewerPhase2() {
         <SkyCanvas
           sky={sky}
           showStars={showStars}
-          facing={facing}
+          viewAzDeg={viewAzDeg}
+          viewAltDeg={viewAltDeg}
+          viewVersion={viewVersion}
           showTempLabels={showTempLabels}
           onCameraAnglesChange={handleAnglesChange}
         />
@@ -160,6 +185,43 @@ export default function SkyViewerPhase2() {
               {dir}
             </button>
           ))}
+
+          <button
+            type="button"
+            onClick={() =>
+              setViewAngles(
+                cameraAngles.az,
+                Math.min(80, cameraAngles.alt + 15)
+              )
+            }
+            style={{
+              cursor: "pointer",
+              padding: "3px 6px",
+              border: "1px solid rgba(237, 230, 214, 0.2)",
+              background: "transparent",
+              color: "#EDE6D6",
+            }}
+          >
+            Tilt +
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              setViewAngles(
+                cameraAngles.az,
+                Math.max(0, cameraAngles.alt - 15)
+              )
+            }
+            style={{
+              cursor: "pointer",
+              padding: "3px 6px",
+              border: "1px solid rgba(237, 230, 214, 0.2)",
+              background: "transparent",
+              color: "#EDE6D6",
+            }}
+          >
+            Tilt -
+          </button>
 
           <label
             style={{

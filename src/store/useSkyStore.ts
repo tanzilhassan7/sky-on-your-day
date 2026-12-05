@@ -3,6 +3,13 @@ import type { ObserverLocation } from "@/lib/astronomy";
 
 export type CardinalDirection = "N" | "E" | "S" | "W";
 
+export const CARDINAL_AZIMUTH: Record<CardinalDirection, number> = {
+  N: 0,
+  E: 90,
+  S: 180,
+  W: 270,
+};
+
 export const DEFAULT_OBSERVER_PLACE: ObserverLocation = {
   name: "Delhi, India",
   latitude: 28.65195,
@@ -20,13 +27,17 @@ export interface SkyStoreState {
   caption: string;
   showStarsInDaytime: boolean;
   facing: CardinalDirection;
+  viewAzDeg: number;
+  viewAltDeg: number;
+  viewVersion: number;
   showTempLabels: boolean;
   setDate: (date: string) => void;
   setTime: (time: string) => void;
   setPlace: (place: ObserverLocation) => void;
   setCaption: (caption: string) => void;
   setShowStarsInDaytime: (show: boolean) => void;
-  setFacing: (facing: CardinalDirection) => void;
+  setFacing: (facing: CardinalDirection, altDeg?: number) => void;
+  setViewAngles: (azDeg: number, altDeg: number) => void;
   setShowTempLabels: (show: boolean) => void;
 }
 
@@ -37,12 +48,27 @@ export const useSkyStore = create<SkyStoreState>((set) => ({
   caption: "",
   showStarsInDaytime: false,
   facing: "N",
+  viewAzDeg: 0,
+  viewAltDeg: 18,
+  viewVersion: 0,
   showTempLabels: true,
   setDate: (date) => set({ date }),
   setTime: (time) => set({ time }),
   setPlace: (place) => set({ place }),
   setCaption: (caption) => set({ caption }),
   setShowStarsInDaytime: (showStarsInDaytime) => set({ showStarsInDaytime }),
-  setFacing: (facing) => set({ facing }),
+  setFacing: (facing, altDeg) =>
+    set((state) => ({
+      facing,
+      viewAzDeg: CARDINAL_AZIMUTH[facing],
+      viewAltDeg: altDeg ?? state.viewAltDeg,
+      viewVersion: state.viewVersion + 1,
+    })),
+  setViewAngles: (viewAzDeg, viewAltDeg) =>
+    set((state) => ({
+      viewAzDeg,
+      viewAltDeg,
+      viewVersion: state.viewVersion + 1,
+    })),
   setShowTempLabels: (showTempLabels) => set({ showTempLabels }),
 }));

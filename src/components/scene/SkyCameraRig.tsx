@@ -8,6 +8,8 @@ import { MAX_FOV_DEG, MIN_FOV_DEG } from "@/store/useSkyStore";
 const DEG2RAD = Math.PI / 180;
 const RAD2DEG = 180 / Math.PI;
 const PARALLAX_AMPLITUDE_RAD = 1.2 * DEG2RAD;
+const MIN_PITCH_RAD = -8 * DEG2RAD;
+const MAX_PITCH_RAD = Math.PI / 2 - 0.03;
 
 interface SkyCameraRigProps {
   viewAzDeg: number;
@@ -52,7 +54,7 @@ export default function SkyCameraRig({
   // Sync camera immediately when store preset / URL query changes
   useEffect(() => {
     const yaw = viewAzDeg * DEG2RAD;
-    const pitch = viewAltDeg * DEG2RAD;
+    const pitch = Math.max(MIN_PITCH_RAD, Math.min(MAX_PITCH_RAD, viewAltDeg * DEG2RAD));
     const clampedFov = Math.max(MIN_FOV_DEG, Math.min(MAX_FOV_DEG, fovDeg));
 
     targetYawRef.current = yaw;
@@ -108,8 +110,8 @@ export default function SkyCameraRig({
         const sensitivity = 0.0038 * fovScale;
         targetYawRef.current -= dx * sensitivity;
         targetPitchRef.current = Math.max(
-          -0.18,
-          Math.min(Math.PI / 2 - 0.03, targetPitchRef.current + dy * sensitivity)
+          MIN_PITCH_RAD,
+          Math.min(MAX_PITCH_RAD, targetPitchRef.current + dy * sensitivity)
         );
       } else if (pointersRef.current.size === 2) {
         pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -195,8 +197,8 @@ export default function SkyCameraRig({
     activeCam.position.set(0, 0, 0);
     const yaw = yawRef.current + parallaxRef.current.x;
     const pitch = Math.max(
-      -0.2,
-      Math.min(Math.PI / 2 - 0.02, pitchRef.current + parallaxRef.current.y)
+      MIN_PITCH_RAD,
+      Math.min(MAX_PITCH_RAD, pitchRef.current + parallaxRef.current.y)
     );
     const cosP = Math.cos(pitch);
     lookTarget.current.set(

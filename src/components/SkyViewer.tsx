@@ -94,7 +94,7 @@ export default function SkyViewer() {
 
     const parsedAlt =
       altParam !== null && !Number.isNaN(Number(altParam))
-        ? Math.max(-10, Math.min(85, Number(altParam)))
+        ? Math.max(-8, Math.min(85, Number(altParam)))
         : undefined;
     const parsedFov =
       fovParam !== null && !Number.isNaN(Number(fovParam))

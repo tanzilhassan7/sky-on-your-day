@@ -9,6 +9,7 @@ import {
   eqjToThreeMatrixElements,
   horizontalToAltAz,
   horizontalToThree,
+  kastenYoungAirmass,
   normalizeRaDeg,
   threeToHorizontal,
   unwrapRaDegPolyline,
@@ -155,6 +156,13 @@ describe("Axis mapping & coordinate transforms", () => {
 
     const northPole = eqjToNasaSvMapUv(eqjFromRaDec(0, 90));
     expect(northPole.v).toBeCloseTo(1.0, 6);
+  });
+
+  it("computes Kasten-Young airmass accurately from zenith to horizon", () => {
+    expect(kastenYoungAirmass(90)).toBeCloseTo(1.0, 2);
+    expect(kastenYoungAirmass(30)).toBeCloseTo(1.995, 2);
+    expect(kastenYoungAirmass(10)).toBeCloseTo(5.6, 1);
+    expect(kastenYoungAirmass(0)).toBeCloseTo(37.9, 0);
   });
 });
 

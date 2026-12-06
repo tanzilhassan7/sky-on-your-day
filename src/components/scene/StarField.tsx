@@ -16,31 +16,44 @@ const DEEP_STARS = starsDeepData as DeepStarTuple[];
 const SKY_RADIUS = 220;
 
 const VERTEX_SHADER = /* glsl */ `
-  attribute float aSize;
+  attribute float aMag;
   attribute vec3 aColor;
-  attribute float aAlpha;
   attribute float aSeed;
-  attribute float aBoost;
-  attribute float aGlare;
   uniform float uPixelRatio;
   uniform float uFovScale;
   varying vec3 vColor;
-  varying float vAlpha;
   varying float vWorldY;
   varying float vSeed;
-  varying float vBoost;
-  varying float vGlare;
+  varying float vEffMag;
+  varying float vDeltaAirmass;
 
   void main() {
     vColor = aColor;
-    vAlpha = aAlpha;
     vSeed = aSeed;
-    vBoost = aBoost;
-    vGlare = aGlare;
+
     vec4 worldPos = modelMatrix * vec4(position, 1.0);
-    vWorldY = worldPos.y / ${SKY_RADIUS.toFixed(1)};
+    float normY = worldPos.y / ${SKY_RADIUS.toFixed(1)};
+    vWorldY = normY;
+
+    // Kasten-Young (1989) airmass with ~0.25 mag/airmass V-band extinction
+    float altDeg = degrees(asin(clamp(normY, 0.0, 1.0)));
+    float sinAlt = sin(radians(altDeg));
+    float airmass = 1.0 / (sinAlt + 0.50572 * pow(altDeg + 6.07995, -1.6364));
+    float deltaAirmass = max(airmass - 1.0, 0.0);
+    vDeltaAirmass = deltaAirmass;
+
+    float extMag = 0.25 * deltaAirmass;
+    float effMag = aMag + extMag;
+    vEffMag = effMag;
+
+    // Point size scales from post-extinction magnitude so bright stars near horizon shrink naturally
+    float magClamped = clamp(effMag, -1.5, 9.5);
+    float baseSize = 11.4 * pow(10.0, -0.132 * magClamped);
+    float brightExtra = magClamped < 1.0 ? (1.0 - magClamped) * 2.2 : 0.0;
+    float size = clamp(baseSize + brightExtra, 1.35, 22.0);
+
     gl_Position = projectionMatrix * viewMatrix * worldPos;
-    gl_PointSize = clamp(aSize * uPixelRatio * uFovScale, 1.35, 34.0 * uPixelRatio);
+    gl_PointSize = clamp(size * uPixelRatio * uFovScale, 1.35, 24.0 * uPixelRatio);
   }
 `;
 
@@ -49,34 +62,42 @@ const FRAGMENT_SHADER = /* glsl */ `
   uniform float uTime;
   uniform float uTwinkleStrength;
   varying vec3 vColor;
-  varying float vAlpha;
   varying float vWorldY;
   varying float vSeed;
-  varying float vBoost;
-  varying float vGlare;
+  varying float vEffMag;
+  varying float vDeltaAirmass;
 
   void main() {
     if (vWorldY < -0.015 || uOpacity <= 0.001) discard;
     float d = length(gl_PointCoord - vec2(0.5)) * 2.0;
     if (d > 1.0) discard;
 
-    // Sharp stellar core + soft inner halo + broad optical glare for mag < 1 stars
-    float core = exp(-d * d * 12.0);
-    float innerHalo = 0.48 * exp(-d * d * 2.6);
-    float wideGlare = vGlare * 0.28 * exp(-d * d * 0.95);
+    // Sharp pinpoint stellar core + soft inner halo + post-extinction bright-star glare
+    float core = exp(-d * d * 18.0);
+    float innerHalo = 0.36 * exp(-d * d * 4.2);
+    float glareFactor = clamp((1.1 - vEffMag) * 0.45, 0.0, 1.05);
+    float wideGlare = glareFactor * 0.24 * exp(-d * d * 1.35);
     float shape = core + innerHalo + wideGlare;
 
-    // Scintillation stronger near horizon (vWorldY close to 0), calm near zenith
+    // Brightness falls with post-extinction magnitude
+    float baseAlpha = clamp(0.96 * pow(10.0, -0.105 * max(0.0, vEffMag + 0.15)), 0.08, 1.0);
+
+    // Wavelength-dependent Rayleigh extinction: blue dims faster than red, warming low stars
+    vec3 extTint = pow(vec3(10.0), -0.24 * vec3(0.14, 0.25, 0.42) * vDeltaAirmass);
+
+    // Scintillation stronger near horizon, calm near zenith
     float horizonProx = 1.0 - smoothstep(0.0, 0.45, max(vWorldY, 0.0));
     float wave = sin(uTime * 3.4 + vSeed) * cos(uTime * 2.1 + vSeed * 1.7);
     float twinkle = 1.0 + uTwinkleStrength * (0.03 + 0.22 * horizonProx) * wave;
 
-    // Atmospheric extinction dims faint low-horizon stars gently while keeping brightest stars piercing
-    float horizonFade = smoothstep(-0.01, 0.038, vWorldY);
-    float extinction = mix(0.62, 1.0, smoothstep(0.0, 0.25, max(vWorldY, 0.0)));
+    // Bright-star HDR boost scales strictly with post-extinction magnitude
+    float hdrBoost = vEffMag < 1.0
+      ? (0.45 + (1.0 - vEffMag) * 0.65)
+      : (vEffMag < 1.8 ? (1.8 - vEffMag) * 0.2 : 0.0);
 
-    vec3 hdrColor = vColor * (1.0 + vBoost * (core + wideGlare * 0.4)) * twinkle * extinction;
-    float alpha = clamp(shape * vAlpha * horizonFade * uOpacity, 0.0, 1.0);
+    float horizonFade = smoothstep(-0.01, 0.035, vWorldY);
+    vec3 hdrColor = vColor * extTint * (1.0 + hdrBoost * (core + wideGlare * 0.4)) * twinkle;
+    float alpha = clamp(shape * baseAlpha * horizonFade * uOpacity, 0.0, 1.0);
     gl_FragColor = vec4(hdrColor, alpha);
   }
 `;
@@ -102,11 +123,8 @@ export default function StarField({
     const count = DEEP_STARS.length;
     const positions = new Float32Array(count * 3);
     const colors = new Float32Array(count * 3);
-    const sizes = new Float32Array(count);
-    const alphas = new Float32Array(count);
+    const mags = new Float32Array(count);
     const seeds = new Float32Array(count);
-    const boosts = new Float32Array(count);
-    const glares = new Float32Array(count);
 
     for (let i = 0; i < count; i++) {
       const [ra, dec, mag, ci] = DEEP_STARS[i];
@@ -120,39 +138,16 @@ export default function StarField({
       colors[i * 3 + 1] = g;
       colors[i * 3 + 2] = b;
 
-      const magClamped = Math.max(-1.5, Math.min(8.0, mag));
-
-      // Strong hierarchy: mag < 1 dominant with soft halo/glare, mag 6.5-8.0 delicate background dust
-      const baseSize = 15.2 * Math.pow(10, -0.155 * magClamped);
-      const brightExtra = magClamped < 1.0 ? (1.0 - magClamped) * 3.8 : 0.0;
-      sizes[i] = Math.max(1.35, Math.min(32.0, baseSize + brightExtra));
-
-      alphas[i] = Math.max(
-        0.16,
-        Math.min(1.0, 0.96 * Math.pow(10, -0.105 * Math.max(0, magClamped + 0.15)))
-      );
-
+      mags[i] = Math.max(-1.5, Math.min(8.0, mag));
       // Deterministic phase derived from catalog RA/Dec (not random)
       seeds[i] = (ra * 13.7 + dec * 7.3) % (Math.PI * 2);
-
-      // Stronger glare & HDR boost strictly on brightest stars (mag < 1.0)
-      glares[i] = magClamped < 1.0 ? Math.min(1.35, (1.0 - magClamped) * 0.62) : 0.0;
-      boosts[i] =
-        magClamped < 1.0
-          ? 0.65 + (1.0 - magClamped) * 0.85
-          : magClamped < 2.0
-            ? (2.0 - magClamped) * 0.25
-            : 0.0;
     }
 
     const geo = new THREE.BufferGeometry();
     geo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
     geo.setAttribute("aColor", new THREE.BufferAttribute(colors, 3));
-    geo.setAttribute("aSize", new THREE.BufferAttribute(sizes, 1));
-    geo.setAttribute("aAlpha", new THREE.BufferAttribute(alphas, 1));
+    geo.setAttribute("aMag", new THREE.BufferAttribute(mags, 1));
     geo.setAttribute("aSeed", new THREE.BufferAttribute(seeds, 1));
-    geo.setAttribute("aBoost", new THREE.BufferAttribute(boosts, 1));
-    geo.setAttribute("aGlare", new THREE.BufferAttribute(glares, 1));
     geo.computeBoundingSphere();
     return geo;
   }, []);

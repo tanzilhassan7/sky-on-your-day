@@ -155,6 +155,16 @@ export function eqjToNasaSvMapUv(eqj: Vec3): { u: number; v: number } {
 }
 
 /**
+ * Kasten-Young (1989) atmospheric airmass formula as a function of altitude in degrees.
+ * Returns ~1.0 at zenith (90 deg) and ~37.9 at the horizon (0 deg).
+ */
+export function kastenYoungAirmass(altitudeDeg: number): number {
+  const h = Math.max(0, Math.min(90, altitudeDeg));
+  const sinH = Math.sin(h * DEG2RAD);
+  return 1 / (sinH + 0.50572 * Math.pow(h + 6.07995, -1.6364));
+}
+
+/**
  * True North Celestial Pole of date (EQD 0,0,1) mapped to Three.js coordinates.
  * Used as the spin axis for the time-travel animation.
  */

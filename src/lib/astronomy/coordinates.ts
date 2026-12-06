@@ -141,6 +141,20 @@ export function getJ2000PoleThree(rotEqjHor: number[][]): Vec3 {
 }
 
 /**
+ * Maps an EQJ unit vector to NASA SVS Deep Star Maps 2020 celestial UV coordinates
+ * (plate carrée centered at 0h RA, RA increasing to the left, Dec +90 at top v=1).
+ */
+export function eqjToNasaSvMapUv(eqj: Vec3): { u: number; v: number } {
+  const norm = Math.hypot(eqj.x, eqj.y, eqj.z) || 1;
+  const raRad = Math.atan2(eqj.y, eqj.x); // [-PI, PI]
+  const decRad = Math.asin(Math.max(-1, Math.min(1, eqj.z / norm))); // [-PI/2, PI/2]
+  return {
+    u: 0.5 - raRad / (2 * Math.PI),
+    v: 0.5 + decRad / Math.PI,
+  };
+}
+
+/**
  * True North Celestial Pole of date (EQD 0,0,1) mapped to Three.js coordinates.
  * Used as the spin axis for the time-travel animation.
  */

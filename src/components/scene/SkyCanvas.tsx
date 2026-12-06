@@ -4,6 +4,7 @@ import { useRef } from "react";
 import { Canvas } from "@react-three/fiber";
 import type { SkyState } from "@/lib/astronomy";
 import SkyCameraRig from "./SkyCameraRig";
+import SkyDome from "./SkyDome";
 import StarField from "./StarField";
 import MilkyWayLayer from "./MilkyWayLayer";
 import SolarSystemBodies from "./SolarSystemBodies";
@@ -52,7 +53,7 @@ export default function SkyCanvas({
         gl={{ antialias: true, powerPreference: "high-performance" }}
         style={{ width: "100%", height: "100%", display: "block" }}
       >
-        <color attach="background" args={["#07080C"]} />
+        <color attach="background" args={["#040509"]} />
         <SkyCameraRig
           viewAzDeg={viewAzDeg}
           viewAltDeg={viewAltDeg}
@@ -61,6 +62,7 @@ export default function SkyCanvas({
           reducedMotion={reducedMotion}
           onCameraChange={onCameraChange}
         />
+        <SkyDome sunAltitudeDeg={sky.sun.altitudeDeg} />
         <MilkyWayLayer rotEqjHor={sky.rotEqjHor} visible={showStars} />
         <StarField
           rotEqjHor={sky.rotEqjHor}
@@ -74,7 +76,7 @@ export default function SkyCanvas({
           planets={sky.planets}
           showPlanetsInDaytime={showStars}
         />
-        <HorizonAtmosphere sunAltitudeDeg={sky.sun.altitudeDeg} />
+        <HorizonAtmosphere />
         <LabelProjector items={overlayLabels} containerRef={overlayRef} />
         <Effects />
       </Canvas>

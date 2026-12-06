@@ -4,6 +4,7 @@ import * as THREE from "three";
 import {
   applyRotationMatrix,
   eqjFromRaDec,
+  eqjToNasaSvMapUv,
   eqjToThree,
   eqjToThreeMatrixElements,
   horizontalToAltAz,
@@ -18,6 +19,7 @@ import {
   toPositiveRaDeg,
 } from "../../../../scripts/build-sky-data";
 import starsData from "@/data/stars.json";
+import starsDeepData from "@/data/stars-deep.json";
 import constellationsData from "@/data/constellations.json";
 import milkyWayData from "@/data/milky-way.json";
 import type {
@@ -27,6 +29,7 @@ import type {
 } from "../types";
 
 const stars = starsData as StarRecord[];
+const starsDeep = starsDeepData as [number, number, number, number | null][];
 const constellations = constellationsData as ConstellationRecord[];
 const milkyWay = milkyWayData as MilkyWayLayer[];
 
@@ -138,6 +141,21 @@ describe("Axis mapping & coordinate transforms", () => {
     expect(hot[2]).toBeGreaterThan(hot[0]); // blue > red
     expect(cool[0]).toBeGreaterThan(cool[2]); // red > blue
   });
+
+  it("maps EQJ vectors to NASA SVS 2020 celestial plate carree UVs (0h center, RA increasing left)", () => {
+    const ra0 = eqjToNasaSvMapUv(eqjFromRaDec(0, 0));
+    expect(ra0.u).toBeCloseTo(0.5, 6);
+    expect(ra0.v).toBeCloseTo(0.5, 6);
+
+    const ra6 = eqjToNasaSvMapUv(eqjFromRaDec(6, 0));
+    expect(ra6.u).toBeCloseTo(0.25, 6);
+
+    const ra18 = eqjToNasaSvMapUv(eqjFromRaDec(18, 0));
+    expect(ra18.u).toBeCloseTo(0.75, 6);
+
+    const northPole = eqjToNasaSvMapUv(eqjFromRaDec(0, 90));
+    expect(northPole.v).toBeCloseTo(1.0, 6);
+  });
 });
 
 describe("Longitude conversion & 0/360 seam handling", () => {
@@ -179,12 +197,16 @@ describe("Longitude conversion & 0/360 seam handling", () => {
 });
 
 describe("Generated HYG & d3-celestial datasets", () => {
-  it("excludes the Sun (Sol) and keeps only stars with mag <= 6.5", () => {
+  it("excludes the Sun (Sol) and keeps mag <= 6.5 in stars.json and mag <= 8.0 in stars-deep.json", () => {
     expect(stars.length).toBeGreaterThan(8000);
     expect(stars.some((s) => s.proper === "Sol")).toBe(false);
     expect(stars.every((s) => s.mag <= 6.5)).toBe(true);
     expect(stars.every((s) => s.ra >= 0 && s.ra < 24)).toBe(true);
     expect(stars.every((s) => s.dec >= -90 && s.dec <= 90)).toBe(true);
+
+    expect(starsDeep.length).toBeGreaterThan(40000);
+    expect(starsDeep.every(([, , mag]) => mag <= 8.0 && mag > -2.0)).toBe(true);
+    expect(starsDeep.every(([ra, dec]) => ra >= 0 && ra < 24 && dec >= -90 && dec <= 90)).toBe(true);
   });
 
   it("stores constellation and Milky Way longitudes in [0, 360]", () => {

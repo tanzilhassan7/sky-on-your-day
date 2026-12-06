@@ -1,73 +1,58 @@
 "use client";
 
-import { useLayoutEffect, useMemo, useRef } from "react";
+import { useMemo } from "react";
 import * as THREE from "three";
 
-const HORIZON_RADIUS = 185;
-const HAZE_RADIUS = 208;
+const HORIZON_RADIUS = 180;
 
-const HAZE_VERTEX_SHADER = /* glsl */ `
-  varying float vNormY;
-  void main() {
-    vNormY = normalize(position).y;
-    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-  }
-`;
-
-const HAZE_FRAGMENT_SHADER = /* glsl */ `
-  uniform float uSunAlt;
-  uniform vec3 uNightHaze;
-  uniform vec3 uTwilightHaze;
-  varying float vNormY;
-  void main() {
-    float alt = vNormY;
-    float upperBand = exp(-max(alt, 0.0) * 7.2);
-    float lowerBand = exp(-max(-alt, 0.0) * 14.0);
-    float band = alt >= 0.0 ? upperBand : lowerBand * 0.55;
-
-    float twilight = smoothstep(-18.0, 6.0, uSunAlt);
-    vec3 col = mix(uNightHaze, uTwilightHaze, twilight * 0.65);
-    gl_FragColor = vec4(col, band * 0.55);
-  }
-`;
-
-// Lower, asymmetric, irregular silhouette with fine craggy ridge detail
-function ridgeElevation(theta: number, layer: "far" | "near"): number {
+// Three distinct irregular ridge layers (far -> mid -> near) with natural saddles & fine crags
+function ridgeElevation(theta: number, layer: "far" | "mid" | "near"): number {
   if (layer === "far") {
-    // Broad asymmetric massifs + irregular saddles + fine rocky profile (~0.4° to ~2.1°)
     const macro =
-      1.85 +
-      1.45 * Math.sin(2.0 * theta + 0.35) +
-      1.15 * Math.cos(3.0 * theta - 1.2) +
-      0.85 * Math.sin(5.0 * theta + 2.4);
+      4.4 +
+      2.6 * Math.sin(2.0 * theta + 0.35) +
+      1.9 * Math.cos(3.0 * theta - 1.2) +
+      1.3 * Math.sin(5.0 * theta + 2.4);
     const ridged =
-      1.1 * (1.0 - Math.abs(Math.sin(7.0 * theta + 0.9))) +
-      0.65 * Math.sin(13.0 * theta - 0.5);
+      1.6 * (1.0 - Math.abs(Math.sin(7.0 * theta + 0.9))) +
+      0.85 * Math.sin(13.0 * theta - 0.5);
     const fine =
-      0.42 * Math.sin(29.0 * theta + 1.7) +
-      0.26 * Math.cos(53.0 * theta - 2.1) +
-      0.16 * Math.sin(89.0 * theta + 0.4) +
-      0.09 * Math.cos(143.0 * theta);
-    return Math.max(0.55, macro + ridged + fine);
+      0.5 * Math.sin(29.0 * theta + 1.7) +
+      0.3 * Math.cos(53.0 * theta - 2.1) +
+      0.18 * Math.sin(89.0 * theta + 0.4) +
+      0.1 * Math.cos(149.0 * theta);
+    return Math.max(2.1, macro + ridged + fine);
   }
 
-  // Foreground low foothills (~0.1° to ~1.1°) with fine scrub/ridge texture
+  if (layer === "mid") {
+    const macro =
+      2.3 +
+      1.4 * Math.sin(3.0 * theta + 1.85) +
+      1.05 * Math.cos(5.0 * theta - 0.55) +
+      0.75 * (1.0 - Math.abs(Math.sin(9.0 * theta + 0.4)));
+    const fine =
+      0.34 * Math.sin(23.0 * theta + 0.8) +
+      0.22 * Math.cos(47.0 * theta - 1.3) +
+      0.12 * Math.sin(97.0 * theta + 2.0);
+    return Math.max(0.95, macro + fine);
+  }
+
+  // Near foreground ridge (0.2° to ~1.0°)
   const base =
-    0.95 +
-    0.7 * Math.sin(3.0 * theta + 2.05) +
-    0.52 * Math.cos(6.0 * theta - 0.75) +
-    0.42 * (1.0 - Math.abs(Math.sin(11.0 * theta + 1.1)));
+    0.85 +
+    0.6 * Math.sin(4.0 * theta + 2.9) +
+    0.45 * Math.cos(8.0 * theta - 1.1) +
+    0.35 * (1.0 - Math.abs(Math.sin(14.0 * theta + 1.6)));
   const fine =
-    0.26 * Math.sin(27.0 * theta + 0.6) +
-    0.18 * Math.cos(61.0 * theta - 1.4) +
-    0.11 * Math.sin(113.0 * theta + 2.2) +
-    0.06 * Math.cos(179.0 * theta);
-  return Math.max(0.15, base + fine);
+    0.2 * Math.sin(31.0 * theta + 0.3) +
+    0.14 * Math.cos(67.0 * theta - 0.9) +
+    0.08 * Math.sin(127.0 * theta + 1.4);
+  return Math.max(0.2, base + fine);
 }
 
 function buildSilhouetteGeometry(
   radius: number,
-  layer: "far" | "near"
+  layer: "far" | "mid" | "near"
 ): { fillGeometry: THREE.BufferGeometry; crestGeometry: THREE.BufferGeometry } {
   const segments = 720;
   const bottomY = -58;
@@ -113,6 +98,39 @@ function buildSilhouetteGeometry(
   return { fillGeometry, crestGeometry };
 }
 
+function buildValleyHazeGeometry(radius: number, maxHeight: number): THREE.BufferGeometry {
+  const segments = 180;
+  const bottomY = -4;
+  const positions: number[] = [];
+  const norms: number[] = [];
+  const indices: number[] = [];
+
+  for (let i = 0; i <= segments; i++) {
+    const theta = (i / segments) * Math.PI * 2;
+    const x = Math.sin(theta) * radius;
+    const z = -Math.cos(theta) * radius;
+
+    positions.push(x, bottomY, z);
+    norms.push(0);
+    positions.push(x, maxHeight, z);
+    norms.push(1);
+
+    if (i < segments) {
+      const b0 = i * 2;
+      const t0 = i * 2 + 1;
+      const b1 = (i + 1) * 2;
+      const t1 = (i + 1) * 2 + 1;
+      indices.push(b0, t0, b1, t0, t1, b1);
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute("aNormY", new THREE.Float32BufferAttribute(norms, 1));
+  geo.setIndex(indices);
+  return geo;
+}
+
 const RIDGE_VERTEX_SHADER = /* glsl */ `
   attribute float aWorldY;
   varying float vWorldY;
@@ -124,16 +142,31 @@ const RIDGE_VERTEX_SHADER = /* glsl */ `
 
 const RIDGE_FRAGMENT_SHADER = /* glsl */ `
   uniform vec3 uCrestColor;
-  uniform vec3 uMidColor;
   uniform vec3 uBaseColor;
   varying float vWorldY;
   void main() {
-    // Rich dark navy-to-ink gradient across the ridge and below horizon (no flat black bar)
-    float crestMix = smoothstep(-2.0, 4.5, vWorldY);
-    float depthMix = smoothstep(-48.0, 0.0, vWorldY);
-    vec3 col = mix(uBaseColor, uMidColor, depthMix);
-    col = mix(col, uCrestColor, crestMix);
+    float t = smoothstep(-2.0, 7.0, vWorldY);
+    vec3 col = mix(uBaseColor, uCrestColor, t);
     gl_FragColor = vec4(col, 1.0);
+  }
+`;
+
+const VALLEY_HAZE_VERTEX_SHADER = /* glsl */ `
+  attribute float aNormY;
+  varying float vNormY;
+  void main() {
+    vNormY = aNormY;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`;
+
+const VALLEY_HAZE_FRAGMENT_SHADER = /* glsl */ `
+  uniform vec3 uMistColor;
+  uniform float uStrength;
+  varying float vNormY;
+  void main() {
+    float fade = (1.0 - smoothstep(0.15, 1.0, vNormY)) * smoothstep(0.0, 0.25, vNormY);
+    gl_FragColor = vec4(uMistColor, fade * uStrength);
   }
 `;
 
@@ -151,65 +184,73 @@ const GROUND_FRAGMENT_SHADER = /* glsl */ `
   uniform vec3 uMidSlope;
   uniform vec3 uDeepInk;
   varying vec3 vWorldDir;
+
+  float ign(vec2 coord) {
+    return fract(52.9829189 * fract(dot(coord, vec2(0.06711056, 0.00583715))));
+  }
+
   void main() {
-    // Angle-based dark gradient below horizon: subtle navy mist near horizon fading to deep ink
     float negAlt = clamp(-normalize(vWorldDir).y, 0.0, 1.0);
-    vec3 col = mix(uHorizonMist, uMidSlope, smoothstep(0.0, 0.08, negAlt));
-    col = mix(col, uDeepInk, smoothstep(0.08, 0.30, negAlt));
-    gl_FragColor = vec4(col, 1.0);
+    vec3 col = mix(uHorizonMist, uMidSlope, smoothstep(0.0, 0.09, negAlt));
+    col = mix(col, uDeepInk, smoothstep(0.09, 0.34, negAlt));
+    float dither = (ign(gl_FragCoord.xy) + ign(gl_FragCoord.xy + vec2(2.3, 7.1)) - 1.0) / 255.0;
+    gl_FragColor = vec4(max(col + vec3(dither * 0.75), vec3(0.0)), 1.0);
   }
 `;
 
-interface HorizonAtmosphereProps {
-  sunAltitudeDeg: number;
-}
+export default function HorizonAtmosphere() {
+  const farRidge = useMemo(() => buildSilhouetteGeometry(195, "far"), []);
+  const midRidge = useMemo(() => buildSilhouetteGeometry(189, "mid"), []);
+  const nearRidge = useMemo(() => buildSilhouetteGeometry(183, "near"), []);
 
-export default function HorizonAtmosphere({
-  sunAltitudeDeg,
-}: HorizonAtmosphereProps) {
-  const hazeMatRef = useRef<THREE.ShaderMaterial>(null);
+  const farValleyHaze = useMemo(() => buildValleyHazeGeometry(192, 10.5), []);
+  const nearValleyHaze = useMemo(() => buildValleyHazeGeometry(186, 6.5), []);
 
-  const hazeUniforms = useMemo(
+  const farRidgeUniforms = useMemo(
     () => ({
-      uSunAlt: { value: -20 },
-      uNightHaze: { value: new THREE.Color("#131D36") },
-      uTwilightHaze: { value: new THREE.Color("#26324E") },
+      uCrestColor: { value: new THREE.Color("#162038") },
+      uBaseColor: { value: new THREE.Color("#1C2842") },
     }),
     []
   );
 
-  useLayoutEffect(() => {
-    const mat = hazeMatRef.current;
-    if (!mat) return;
-    mat.uniforms.uSunAlt.value = sunAltitudeDeg;
-  }, [sunAltitudeDeg]);
-
-  const farRidge = useMemo(() => buildSilhouetteGeometry(192, "far"), []);
-  const nearRidge = useMemo(() => buildSilhouetteGeometry(186, "near"), []);
-
-  const farRidgeUniforms = useMemo(
+  const midRidgeUniforms = useMemo(
     () => ({
-      uCrestColor: { value: new THREE.Color("#12192D") },
-      uMidColor: { value: new THREE.Color("#0B101D") },
-      uBaseColor: { value: new THREE.Color("#090D18") },
+      uCrestColor: { value: new THREE.Color("#0E1526") },
+      uBaseColor: { value: new THREE.Color("#151F36") },
     }),
     []
   );
 
   const nearRidgeUniforms = useMemo(
     () => ({
-      uCrestColor: { value: new THREE.Color("#0A0E19") },
-      uMidColor: { value: new THREE.Color("#0A0E19") },
+      uCrestColor: { value: new THREE.Color("#080B13") },
       uBaseColor: { value: new THREE.Color("#0D1322") },
+    }),
+    []
+  );
+
+  const farHazeUniforms = useMemo(
+    () => ({
+      uMistColor: { value: new THREE.Color("#212D48") },
+      uStrength: { value: 0.42 },
+    }),
+    []
+  );
+
+  const nearHazeUniforms = useMemo(
+    () => ({
+      uMistColor: { value: new THREE.Color("#1A243B") },
+      uStrength: { value: 0.38 },
     }),
     []
   );
 
   const groundUniforms = useMemo(
     () => ({
-      uHorizonMist: { value: new THREE.Color("#11182A") },
-      uMidSlope: { value: new THREE.Color("#0A0D16") },
-      uDeepInk: { value: new THREE.Color("#07080C") },
+      uHorizonMist: { value: new THREE.Color("#0E1526") },
+      uMidSlope: { value: new THREE.Color("#080B13") },
+      uDeepInk: { value: new THREE.Color("#05060A") },
     }),
     []
   );
@@ -253,21 +294,7 @@ export default function HorizonAtmosphere({
 
   return (
     <group>
-      {/* Atmospheric horizon haze dome */}
-      <mesh>
-        <sphereGeometry args={[HAZE_RADIUS, 48, 32]} />
-        <shaderMaterial
-          ref={hazeMatRef}
-          vertexShader={HAZE_VERTEX_SHADER}
-          fragmentShader={HAZE_FRAGMENT_SHADER}
-          uniforms={hazeUniforms}
-          transparent
-          depthWrite={false}
-          side={THREE.BackSide}
-        />
-      </mesh>
-
-      {/* Distant irregular mountain ridge silhouette */}
+      {/* Far mountain ridge silhouette */}
       <mesh geometry={farRidge.fillGeometry}>
         <shaderMaterial
           vertexShader={RIDGE_VERTEX_SHADER}
@@ -277,10 +304,47 @@ export default function HorizonAtmosphere({
         />
       </mesh>
       <lineLoop geometry={farRidge.crestGeometry}>
-        <lineBasicMaterial color="#2C395A" transparent opacity={0.62} />
+        <lineBasicMaterial color="#314166" transparent opacity={0.55} />
       </lineLoop>
 
-      {/* Foreground irregular foothills silhouette */}
+      {/* Valley haze between far and mid ridges */}
+      <mesh geometry={farValleyHaze}>
+        <shaderMaterial
+          vertexShader={VALLEY_HAZE_VERTEX_SHADER}
+          fragmentShader={VALLEY_HAZE_FRAGMENT_SHADER}
+          uniforms={farHazeUniforms}
+          transparent
+          depthWrite={false}
+          side={THREE.DoubleSide}
+        />
+      </mesh>
+
+      {/* Mid mountain ridge silhouette */}
+      <mesh geometry={midRidge.fillGeometry}>
+        <shaderMaterial
+          vertexShader={RIDGE_VERTEX_SHADER}
+          fragmentShader={RIDGE_FRAGMENT_SHADER}
+          uniforms={midRidgeUniforms}
+          side={THREE.DoubleSide}
+        />
+      </mesh>
+      <lineLoop geometry={midRidge.crestGeometry}>
+        <lineBasicMaterial color="#233050" transparent opacity={0.62} />
+      </lineLoop>
+
+      {/* Valley haze between mid and foreground ridges */}
+      <mesh geometry={nearValleyHaze}>
+        <shaderMaterial
+          vertexShader={VALLEY_HAZE_VERTEX_SHADER}
+          fragmentShader={VALLEY_HAZE_FRAGMENT_SHADER}
+          uniforms={nearHazeUniforms}
+          transparent
+          depthWrite={false}
+          side={THREE.DoubleSide}
+        />
+      </mesh>
+
+      {/* Foreground low foothills silhouette */}
       <mesh geometry={nearRidge.fillGeometry}>
         <shaderMaterial
           vertexShader={RIDGE_VERTEX_SHADER}
@@ -290,12 +354,12 @@ export default function HorizonAtmosphere({
         />
       </mesh>
       <lineLoop geometry={nearRidge.crestGeometry}>
-        <lineBasicMaterial color="#1E2840" transparent opacity={0.7} />
+        <lineBasicMaterial color="#182138" transparent opacity={0.72} />
       </lineLoop>
 
-      {/* Radial dark-navy-to-ink ground gradient below the horizon */}
+      {/* Dithered dark-navy-to-ink ground gradient below the horizon */}
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.35, 0]}>
-        <circleGeometry args={[HORIZON_RADIUS + 40, 72]} />
+        <circleGeometry args={[HORIZON_RADIUS + 45, 72]} />
         <shaderMaterial
           vertexShader={GROUND_VERTEX_SHADER}
           fragmentShader={GROUND_FRAGMENT_SHADER}
@@ -306,10 +370,10 @@ export default function HorizonAtmosphere({
 
       {/* Brass compass horizon reference ring and 5/15/45-degree ticks */}
       <lineLoop geometry={ringGeometry}>
-        <lineBasicMaterial color="#B89B5E" transparent opacity={0.42} />
+        <lineBasicMaterial color="#B89B5E" transparent opacity={0.44} />
       </lineLoop>
       <lineSegments geometry={tickGeometry}>
-        <lineBasicMaterial color="#B89B5E" transparent opacity={0.58} />
+        <lineBasicMaterial color="#B89B5E" transparent opacity={0.6} />
       </lineSegments>
     </group>
   );

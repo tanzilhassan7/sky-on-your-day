@@ -7,13 +7,13 @@ export default function Effects() {
   return (
     <EffectComposer multisampling={0}>
       <Bloom
-        intensity={0.42}
-        luminanceThreshold={1.05}
-        luminanceSmoothing={0.22}
+        intensity={0.58}
+        luminanceThreshold={0.98}
+        luminanceSmoothing={0.25}
         mipmapBlur
-        radius={0.55}
+        radius={0.62}
       />
-      <Noise opacity={0.032} blendFunction={BlendFunction.SOFT_LIGHT} />
+      <Noise opacity={0.028} blendFunction={BlendFunction.SOFT_LIGHT} />
     </EffectComposer>
   );
 }

@@ -143,7 +143,7 @@ async function ensureCachedFile(filename: string, url: string): Promise<string> 
   return text;
 }
 
-function buildStars(csvText: string): RawStarRecord[] {
+function buildStars(csvText: string, maxMag: number): RawStarRecord[] {
   const lines = csvText.split(/\r?\n/).filter((l) => l.trim().length > 0);
   if (lines.length < 2) throw new Error("HYG CSV is empty");
 
@@ -176,7 +176,7 @@ function buildStars(csvText: string): RawStarRecord[] {
     if (id === 0 || Number.isNaN(id)) continue;
 
     const mag = Number(cols[idxMag]);
-    if (Number.isNaN(mag) || mag > 6.5) continue;
+    if (Number.isNaN(mag) || mag > maxMag) continue;
 
     const ra = Number(cols[idxRa]);
     const dec = Number(cols[idxDec]);
@@ -359,7 +359,16 @@ async function main() {
     ensureCachedFile("mw.json", SOURCES.milkyWay),
   ]);
 
-  const stars = buildStars(hygCsv);
+  const stars = buildStars(hygCsv, 6.5);
+  const deepStarsRaw = buildStars(hygCsv, 8.0);
+  const deepStarsTuples: [number, number, number, number | null][] =
+    deepStarsRaw.map((s) => [
+      Number(s.ra.toFixed(5)),
+      Number(s.dec.toFixed(5)),
+      Number(s.mag.toFixed(2)),
+      s.ci !== null ? Number(s.ci.toFixed(2)) : null,
+    ]);
+
   const constellations = buildConstellations(linesJson, metaJson);
   const milkyWay = buildMilkyWay(mwJson);
 
@@ -367,6 +376,11 @@ async function main() {
   fs.writeFileSync(
     path.join(OUT_DIR, "stars.json"),
     JSON.stringify(stars),
+    "utf8"
+  );
+  fs.writeFileSync(
+    path.join(OUT_DIR, "stars-deep.json"),
+    JSON.stringify(deepStarsTuples),
     "utf8"
   );
   fs.writeFileSync(
@@ -381,7 +395,7 @@ async function main() {
   );
 
   console.log(
-    `Exported ${stars.length} stars, ${constellations.length} constellation entries, and ${milkyWay.length} Milky Way layers to src/data/.`
+    `Exported ${stars.length} bright stars (mag<=6.5), ${deepStarsTuples.length} deep stars (mag<=8.0), ${constellations.length} constellation entries, and ${milkyWay.length} Milky Way layers to src/data/.`
   );
 }
 

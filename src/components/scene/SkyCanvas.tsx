@@ -3,10 +3,12 @@
 import { useRef } from "react";
 import { Canvas } from "@react-three/fiber";
 import type { SkyState } from "@/lib/astronomy";
+import SkyCameraRig from "./SkyCameraRig";
 import StarField from "./StarField";
+import MilkyWayLayer from "./MilkyWayLayer";
 import SolarSystemBodies from "./SolarSystemBodies";
-import HorizonReference from "./HorizonReference";
-import BasicSkyCamera from "./BasicSkyCamera";
+import HorizonAtmosphere from "./HorizonAtmosphere";
+import Effects from "./Effects";
 import {
   LabelProjector,
   useSkyOverlayLabels,
@@ -17,9 +19,11 @@ interface SkyCanvasProps {
   showStars: boolean;
   viewAzDeg: number;
   viewAltDeg: number;
+  fovDeg: number;
   viewVersion: number;
-  showTempLabels: boolean;
-  onCameraAnglesChange?: (azDeg: number, altDeg: number) => void;
+  reducedMotion: boolean;
+  showTempStarLabels: boolean;
+  onCameraChange?: (azDeg: number, altDeg: number, fovDeg: number) => void;
 }
 
 export default function SkyCanvas({
@@ -27,37 +31,52 @@ export default function SkyCanvas({
   showStars,
   viewAzDeg,
   viewAltDeg,
+  fovDeg,
   viewVersion,
-  showTempLabels,
-  onCameraAnglesChange,
+  reducedMotion,
+  showTempStarLabels,
+  onCameraChange,
 }: SkyCanvasProps) {
   const overlayRef = useRef<HTMLDivElement>(null);
-  const overlayLabels = useSkyOverlayLabels(sky, showTempLabels, showStars);
+  const overlayLabels = useSkyOverlayLabels(
+    sky,
+    showTempStarLabels,
+    showStars
+  );
 
   return (
     <div style={{ position: "relative", width: "100%", height: "100%" }}>
       <Canvas
         dpr={[1, 2]}
-        camera={{ position: [0, 0, 0], fov: 74, near: 0.1, far: 1000 }}
+        camera={{ position: [0, 0, 0], fov: fovDeg, near: 0.1, far: 1000 }}
         gl={{ antialias: true, powerPreference: "high-performance" }}
         style={{ width: "100%", height: "100%", display: "block" }}
       >
         <color attach="background" args={["#07080C"]} />
-        <BasicSkyCamera
+        <SkyCameraRig
           viewAzDeg={viewAzDeg}
           viewAltDeg={viewAltDeg}
+          fovDeg={fovDeg}
           viewVersion={viewVersion}
-          onAnglesChange={onCameraAnglesChange}
+          reducedMotion={reducedMotion}
+          onCameraChange={onCameraChange}
         />
-        <StarField rotEqjHor={sky.rotEqjHor} visible={showStars} />
+        <MilkyWayLayer rotEqjHor={sky.rotEqjHor} visible={showStars} />
+        <StarField
+          rotEqjHor={sky.rotEqjHor}
+          visible={showStars}
+          fovDeg={fovDeg}
+          reducedMotion={reducedMotion}
+        />
         <SolarSystemBodies
           sun={sky.sun}
           moon={sky.moon}
           planets={sky.planets}
           showPlanetsInDaytime={showStars}
         />
-        <HorizonReference />
+        <HorizonAtmosphere sunAltitudeDeg={sky.sun.altitudeDeg} />
         <LabelProjector items={overlayLabels} containerRef={overlayRef} />
+        <Effects />
       </Canvas>
       <div
         ref={overlayRef}

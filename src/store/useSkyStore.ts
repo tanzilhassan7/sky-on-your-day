@@ -10,6 +10,10 @@ export const CARDINAL_AZIMUTH: Record<CardinalDirection, number> = {
   W: 270,
 };
 
+export const MIN_FOV_DEG = 25;
+export const MAX_FOV_DEG = 95;
+export const DEFAULT_FOV_DEG = 74;
+
 export const DEFAULT_OBSERVER_PLACE: ObserverLocation = {
   name: "Delhi, India",
   latitude: 28.65195,
@@ -26,19 +30,25 @@ export interface SkyStoreState {
   place: ObserverLocation;
   caption: string;
   showStarsInDaytime: boolean;
-  facing: CardinalDirection;
+  facing: CardinalDirection | null;
   viewAzDeg: number;
   viewAltDeg: number;
+  fovDeg: number;
   viewVersion: number;
-  showTempLabels: boolean;
+  showTempStarLabels: boolean;
   setDate: (date: string) => void;
   setTime: (time: string) => void;
   setPlace: (place: ObserverLocation) => void;
   setCaption: (caption: string) => void;
   setShowStarsInDaytime: (show: boolean) => void;
   setFacing: (facing: CardinalDirection, altDeg?: number) => void;
-  setViewAngles: (azDeg: number, altDeg: number) => void;
-  setShowTempLabels: (show: boolean) => void;
+  setViewAngles: (azDeg: number, altDeg: number, fovDeg?: number) => void;
+  setFovDeg: (fovDeg: number) => void;
+  setShowTempStarLabels: (show: boolean) => void;
+}
+
+export function clampFov(fov: number): number {
+  return Math.max(MIN_FOV_DEG, Math.min(MAX_FOV_DEG, fov));
 }
 
 export const useSkyStore = create<SkyStoreState>((set) => ({
@@ -50,8 +60,9 @@ export const useSkyStore = create<SkyStoreState>((set) => ({
   facing: "N",
   viewAzDeg: 0,
   viewAltDeg: 18,
+  fovDeg: DEFAULT_FOV_DEG,
   viewVersion: 0,
-  showTempLabels: true,
+  showTempStarLabels: false,
   setDate: (date) => set({ date }),
   setTime: (time) => set({ time }),
   setPlace: (place) => set({ place }),
@@ -64,11 +75,14 @@ export const useSkyStore = create<SkyStoreState>((set) => ({
       viewAltDeg: altDeg ?? state.viewAltDeg,
       viewVersion: state.viewVersion + 1,
     })),
-  setViewAngles: (viewAzDeg, viewAltDeg) =>
+  setViewAngles: (viewAzDeg, viewAltDeg, fovDeg) =>
     set((state) => ({
+      facing: null,
       viewAzDeg,
       viewAltDeg,
+      fovDeg: fovDeg !== undefined ? clampFov(fovDeg) : state.fovDeg,
       viewVersion: state.viewVersion + 1,
     })),
-  setShowTempLabels: (showTempLabels) => set({ showTempLabels }),
+  setFovDeg: (fovDeg) => set({ fovDeg: clampFov(fovDeg) }),
+  setShowTempStarLabels: (showTempStarLabels) => set({ showTempStarLabels }),
 }));

@@ -3,7 +3,8 @@
  * using Ballesteros' effective-temperature approximation and blackbody RGB mapping.
  */
 export function bvToRgb(ci: number | null): [number, number, number] {
-  const bv = ci === null || Number.isNaN(ci) ? 0.65 : Math.max(-0.4, Math.min(2.0, ci));
+  const bv =
+    ci === null || Number.isNaN(ci) ? 0.65 : Math.max(-0.4, Math.min(2.0, ci));
 
   // Ballesteros (2012) T_eff in Kelvin
   const t = 4600 * (1 / (0.92 * bv + 1.7) + 1 / (0.92 * bv + 0.62));
@@ -27,11 +28,11 @@ export function bvToRgb(ci: number | null): [number, number, number] {
   }
 
   const clamp01 = (v: number) => Math.max(0, Math.min(255, v)) / 255;
-  // Blend slightly toward neutral ivory so stars feel subtle & atlas-like, never neon
   const rawR = clamp01(r);
   const rawG = clamp01(g);
   const rawB = clamp01(b);
-  const mix = 0.72;
+  // Keep B-V hues distinct (warm amber K/M stars vs crisp blue-white O/B/A stars)
+  const mix = 0.92;
   return [
     rawR * mix + (1 - mix) * 0.96,
     rawG * mix + (1 - mix) * 0.94,

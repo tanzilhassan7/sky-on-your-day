@@ -1,9 +1,16 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { computeSkyState } from "@/lib/astronomy";
 import {
   CARDINAL_AZIMUTH,
+  clampFov,
   useSkyStore,
   type CardinalDirection,
 } from "@/store/useSkyStore";
@@ -12,28 +19,49 @@ import SkyCanvas from "./scene/SkyCanvas";
 const emptySubscribe = () => () => {};
 const DIRECTIONS: CardinalDirection[] = ["N", "E", "S", "W"];
 
-export default function SkyViewerPhase2() {
+function shortestAngleDiff(a: number, b: number): number {
+  return ((a - b + 540) % 360) - 180;
+}
+
+function subscribeReducedMotion(callback: () => void): () => void {
+  if (typeof window === "undefined") return () => {};
+  const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
+  mq.addEventListener("change", callback);
+  return () => mq.removeEventListener("change", callback);
+}
+
+function getReducedMotionSnapshot(): boolean {
+  if (typeof window === "undefined") return false;
+  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+export default function SkyViewer() {
   const {
     date,
     time,
     place,
     showStarsInDaytime,
-    facing,
     viewAzDeg,
     viewAltDeg,
+    fovDeg,
     viewVersion,
-    showTempLabels,
+    showTempStarLabels,
     setDate,
     setTime,
     setFacing,
     setViewAngles,
     setShowStarsInDaytime,
-    setShowTempLabels,
+    setShowTempStarLabels,
   } = useSkyStore();
 
-  const [cameraAngles, setCameraAngles] = useState<{ az: number; alt: number }>({
+  const [cameraTelemetry, setCameraTelemetry] = useState<{
+    az: number;
+    alt: number;
+    fov: number;
+  }>({
     az: 0,
     alt: 18,
+    fov: 74,
   });
 
   const mounted = useSyncExternalStore(
@@ -42,7 +70,12 @@ export default function SkyViewerPhase2() {
     () => false
   );
 
-  // Allow ?date=...&time=...&facing=N|E|S|W&az=...&alt=... for Phase 2 verification
+  const reducedMotion = useSyncExternalStore(
+    subscribeReducedMotion,
+    getReducedMotionSnapshot,
+    () => false
+  );
+
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const d = params.get("date");
@@ -50,22 +83,36 @@ export default function SkyViewerPhase2() {
     if (d && /^\d{4}-\d{2}-\d{2}$/.test(d)) setDate(d);
     if (t && /^\d{2}:\d{2}$/.test(t)) setTime(t);
 
+    if (params.get("labels") === "1") {
+      setShowTempStarLabels(true);
+    }
+
     const f = params.get("facing")?.toUpperCase();
     const azParam = params.get("az");
     const altParam = params.get("alt");
+    const fovParam = params.get("fov");
+
     const parsedAlt =
       altParam !== null && !Number.isNaN(Number(altParam))
         ? Math.max(-10, Math.min(85, Number(altParam)))
         : undefined;
+    const parsedFov =
+      fovParam !== null && !Number.isNaN(Number(fovParam))
+        ? clampFov(Number(fovParam))
+        : undefined;
 
     if (azParam !== null && !Number.isNaN(Number(azParam))) {
-      setViewAngles(Number(azParam), parsedAlt ?? 18);
+      setViewAngles(Number(azParam), parsedAlt ?? 18, parsedFov);
     } else if (f === "N" || f === "E" || f === "S" || f === "W") {
-      setFacing(f, parsedAlt);
-    } else if (parsedAlt !== undefined) {
-      setViewAngles(CARDINAL_AZIMUTH.N, parsedAlt);
+      if (parsedFov !== undefined) {
+        setViewAngles(CARDINAL_AZIMUTH[f], parsedAlt ?? 18, parsedFov);
+      } else {
+        setFacing(f, parsedAlt);
+      }
+    } else if (parsedAlt !== undefined || parsedFov !== undefined) {
+      setViewAngles(CARDINAL_AZIMUTH.N, parsedAlt ?? 18, parsedFov);
     }
-  }, [setDate, setTime, setFacing, setViewAngles]);
+  }, [setDate, setTime, setFacing, setViewAngles, setShowTempStarLabels]);
 
   const skyResult = useMemo(() => {
     if (!mounted) return { sky: null, error: null as string | null };
@@ -82,12 +129,22 @@ export default function SkyViewerPhase2() {
     }
   }, [mounted, date, time, place]);
 
-  const handleAnglesChange = useCallback((az: number, alt: number) => {
-    setCameraAngles({ az, alt });
-  }, []);
+  const handleCameraChange = useCallback(
+    (az: number, alt: number, fov: number) => {
+      setCameraTelemetry({ az, alt, fov });
+    },
+    []
+  );
 
   const sky = skyResult.sky;
   const showStars = sky ? !sky.isDaytime || showStarsInDaytime : true;
+
+  // Highlight cardinal button only when camera azimuth actually matches that bearing
+  const activeDirection = DIRECTIONS.find(
+    (dir) =>
+      Math.abs(shortestAngleDiff(cameraTelemetry.az, CARDINAL_AZIMUTH[dir])) <=
+      3
+  );
 
   return (
     <div
@@ -106,9 +163,11 @@ export default function SkyViewerPhase2() {
           showStars={showStars}
           viewAzDeg={viewAzDeg}
           viewAltDeg={viewAltDeg}
+          fovDeg={fovDeg}
           viewVersion={viewVersion}
-          showTempLabels={showTempLabels}
-          onCameraAnglesChange={handleAnglesChange}
+          reducedMotion={reducedMotion}
+          showTempStarLabels={showTempStarLabels}
+          onCameraChange={handleCameraChange}
         />
       )}
 
@@ -118,7 +177,7 @@ export default function SkyViewerPhase2() {
         </div>
       )}
 
-      {/* Minimal Phase 2 verification bar */}
+      {/* Minimal Phase 3 telemetry & compass bar */}
       <div
         style={{
           position: "absolute",
@@ -150,7 +209,9 @@ export default function SkyViewerPhase2() {
           </span>
           <span style={{ color: "#B89B5E" }}> · </span>
           <span>
-            AZ {cameraAngles.az.toFixed(0)}° ALT {cameraAngles.alt.toFixed(0)}°
+            AZ {cameraTelemetry.az.toFixed(0)}° ALT{" "}
+            {cameraTelemetry.alt.toFixed(0)}° FOV{" "}
+            {cameraTelemetry.fov.toFixed(0)}°
           </span>
         </div>
 
@@ -165,80 +226,29 @@ export default function SkyViewerPhase2() {
             padding: "4px 8px",
           }}
         >
-          {DIRECTIONS.map((dir) => (
-            <button
-              key={dir}
-              type="button"
-              onClick={() => setFacing(dir)}
-              style={{
-                cursor: "pointer",
-                padding: "3px 8px",
-                border:
-                  facing === dir
+          {DIRECTIONS.map((dir) => {
+            const isActive = activeDirection === dir;
+            return (
+              <button
+                key={dir}
+                type="button"
+                onClick={() => setFacing(dir)}
+                style={{
+                  cursor: "pointer",
+                  padding: "3px 8px",
+                  border: isActive
                     ? "1px solid #B89B5E"
                     : "1px solid rgba(237, 230, 214, 0.2)",
-                background:
-                  facing === dir ? "rgba(184, 155, 94, 0.2)" : "transparent",
-                color: facing === dir ? "#B89B5E" : "#EDE6D6",
-              }}
-            >
-              {dir}
-            </button>
-          ))}
-
-          <button
-            type="button"
-            onClick={() =>
-              setViewAngles(
-                cameraAngles.az,
-                Math.min(80, cameraAngles.alt + 15)
-              )
-            }
-            style={{
-              cursor: "pointer",
-              padding: "3px 6px",
-              border: "1px solid rgba(237, 230, 214, 0.2)",
-              background: "transparent",
-              color: "#EDE6D6",
-            }}
-          >
-            Tilt +
-          </button>
-          <button
-            type="button"
-            onClick={() =>
-              setViewAngles(
-                cameraAngles.az,
-                Math.max(0, cameraAngles.alt - 15)
-              )
-            }
-            style={{
-              cursor: "pointer",
-              padding: "3px 6px",
-              border: "1px solid rgba(237, 230, 214, 0.2)",
-              background: "transparent",
-              color: "#EDE6D6",
-            }}
-          >
-            Tilt -
-          </button>
-
-          <label
-            style={{
-              marginLeft: "8px",
-              display: "inline-flex",
-              alignItems: "center",
-              gap: "4px",
-              cursor: "pointer",
-            }}
-          >
-            <input
-              type="checkbox"
-              checked={showTempLabels}
-              onChange={(e) => setShowTempLabels(e.target.checked)}
-            />
-            <span>Labels</span>
-          </label>
+                  background: isActive
+                    ? "rgba(184, 155, 94, 0.22)"
+                    : "transparent",
+                  color: isActive ? "#B89B5E" : "#EDE6D6",
+                }}
+              >
+                {dir}
+              </button>
+            );
+          })}
 
           {sky?.isDaytime && (
             <button

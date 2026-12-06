@@ -14,13 +14,15 @@ import {
 } from "@/lib/astronomy";
 
 const STARS = starsData as StarRecord[];
-const HORIZON_RADIUS = 195;
+const COMPASS_RADIUS = 184;
 const LABEL_RADIUS = 200;
+const MOON_DIST = 175;
+const MOON_MESH_RADIUS = 4.2;
 
 export interface ProjectedLabelItem {
   key: string;
   text: string;
-  kind: "cardinal" | "intercardinal" | "star" | "body";
+  kind: "cardinal" | "intercardinal" | "star" | "body" | "moon";
   pos: THREE.Vector3;
 }
 
@@ -41,7 +43,7 @@ const COMPASS_BEARINGS: Array<{
 
 export function useSkyOverlayLabels(
   sky: SkyState | null,
-  showStarLabels: boolean,
+  showTempStarLabels: boolean,
   showStars: boolean
 ): ProjectedLabelItem[] {
   return useMemo(() => {
@@ -54,14 +56,31 @@ export function useSkyOverlayLabels(
         text: c.label,
         kind: c.kind,
         pos: new THREE.Vector3(
-          Math.sin(rad) * HORIZON_RADIUS,
-          3.2,
-          -Math.cos(rad) * HORIZON_RADIUS
+          Math.sin(rad) * COMPASS_RADIUS,
+          -3.6,
+          -Math.cos(rad) * COMPASS_RADIUS
         ),
       });
     }
 
-    if (!sky || !showStarLabels) return items;
+    if (!sky) return items;
+
+    // Moon label stays clean and never overlaps the Moon disc
+    if (sky.moon.altitudeDeg > 0) {
+      const pct = Math.round(sky.moon.illuminatedFraction * 100);
+      items.push({
+        key: "body-Moon",
+        text: `Moon · ${sky.moon.phaseName} ${pct}%`,
+        kind: "moon",
+        pos: new THREE.Vector3(
+          sky.moon.three.x * MOON_DIST,
+          sky.moon.three.y * MOON_DIST,
+          sky.moon.three.z * MOON_DIST
+        ),
+      });
+    }
+
+    if (!showTempStarLabels) return items;
 
     if (showStars) {
       for (const s of STARS) {
@@ -101,22 +120,8 @@ export function useSkyOverlayLabels(
       }
     }
 
-    if (sky.moon.altitudeDeg > 0) {
-      const pct = Math.round(sky.moon.illuminatedFraction * 100);
-      items.push({
-        key: "body-Moon",
-        text: `Moon (${sky.moon.phaseName} · ${pct}%)`,
-        kind: "body",
-        pos: new THREE.Vector3(
-          sky.moon.three.x * 175,
-          sky.moon.three.y * 175,
-          sky.moon.three.z * 175
-        ),
-      });
-    }
-
     return items;
-  }, [sky, showStarLabels, showStars]);
+  }, [sky, showTempStarLabels, showStars]);
 }
 
 interface LabelProjectorProps {
@@ -125,8 +130,8 @@ interface LabelProjectorProps {
 }
 
 /**
- * Projects 3D world labels onto a sibling 2D DOM overlay inside useFrame
- * without using drei <Html> portals, avoiding React 19 createRoot warnings.
+ * Projects 3D compass and Moon labels onto a sibling 2D DOM overlay inside useFrame.
+ * Computes the Moon's apparent screen radius so its label always sits clearly above the disc.
  */
 export function LabelProjector({ items, containerRef }: LabelProjectorProps) {
   const { camera, size } = useThree();
@@ -152,22 +157,33 @@ export function LabelProjector({ items, containerRef }: LabelProjectorProps) {
 
       if (item.kind === "cardinal") {
         el.style.fontSize = "12px";
+        el.style.fontWeight = "600";
         el.style.letterSpacing = "0.14em";
-        el.style.color = "#B89B5E";
-        el.style.background = "rgba(7, 8, 12, 0.88)";
-        el.style.border = "1px solid rgba(184, 155, 94, 0.55)";
-        el.style.padding = "2px 6px";
+        el.style.color = "#EDE6D6";
+        el.style.background = "rgba(7, 8, 12, 0.92)";
+        el.style.border = "1px solid rgba(184, 155, 94, 0.72)";
+        el.style.padding = "2px 7px";
+        el.style.zIndex = "20";
       } else if (item.kind === "intercardinal") {
         el.style.fontSize = "10px";
+        el.style.fontWeight = "500";
         el.style.letterSpacing = "0.12em";
-        el.style.color = "rgba(184, 155, 94, 0.82)";
-        el.style.background = "rgba(7, 8, 12, 0.72)";
-        el.style.border = "1px solid rgba(184, 155, 94, 0.3)";
-        el.style.padding = "1px 4px";
+        el.style.color = "#B89B5E";
+        el.style.background = "rgba(7, 8, 12, 0.88)";
+        el.style.border = "1px solid rgba(184, 155, 94, 0.42)";
+        el.style.padding = "1px 5px";
+        el.style.zIndex = "15";
+      } else if (item.kind === "moon") {
+        el.style.fontSize = "11px";
+        el.style.color = "#EDE6D6";
+        el.style.background = "rgba(7, 8, 12, 0.86)";
+        el.style.border = "1px solid rgba(184, 155, 94, 0.65)";
+        el.style.padding = "2px 7px";
+        el.style.zIndex = "18";
       } else if (item.kind === "body") {
         el.style.fontSize = "10px";
         el.style.color = "#B89B5E";
-        el.style.background = "rgba(7, 8, 12, 0.82)";
+        el.style.background = "rgba(7, 8, 12, 0.84)";
         el.style.border = "1px solid rgba(184, 155, 94, 0.55)";
         el.style.padding = "1px 4px";
       } else {
@@ -188,6 +204,25 @@ export function LabelProjector({ items, containerRef }: LabelProjectorProps) {
     camera.updateMatrixWorld();
     camera.getWorldDirection(camDir.current);
 
+    const persp = camera as THREE.PerspectiveCamera;
+    const halfFovRad = ((persp.fov || 74) * Math.PI) / 360;
+    const moonScreenRadiusPx =
+      (MOON_MESH_RADIUS / MOON_DIST) *
+      (size.height / (2 * Math.tan(halfFovRad)));
+
+    let moonScreenPos: { x: number; y: number } | null = null;
+    const moonItem = items.find((it) => it.kind === "moon");
+    if (moonItem) {
+      itemDir.current.copy(moonItem.pos).normalize();
+      if (itemDir.current.dot(camDir.current) > 0.05) {
+        projected.current.copy(moonItem.pos).project(camera);
+        moonScreenPos = {
+          x: (projected.current.x * 0.5 + 0.5) * size.width,
+          y: (-projected.current.y * 0.5 + 0.5) * size.height,
+        };
+      }
+    }
+
     const children = container.children;
     for (let i = 0; i < items.length && i < children.length; i++) {
       const item = items[i];
@@ -204,10 +239,21 @@ export function LabelProjector({ items, containerRef }: LabelProjectorProps) {
       const sy = (-projected.current.y * 0.5 + 0.5) * size.height;
 
       if (
-        sx < -80 ||
-        sx > size.width + 80 ||
-        sy < -40 ||
-        sy > size.height + 40
+        sx < -90 ||
+        sx > size.width + 90 ||
+        sy < -60 ||
+        sy > size.height + 60
+      ) {
+        el.style.display = "none";
+        continue;
+      }
+
+      // Prevent any other star/body label from overlapping the Moon disc
+      if (
+        (item.kind === "body" || item.kind === "star") &&
+        moonScreenPos &&
+        Math.hypot(sx - moonScreenPos.x, sy - moonScreenPos.y) <
+          moonScreenRadiusPx + 36
       ) {
         el.style.display = "none";
         continue;
@@ -216,6 +262,10 @@ export function LabelProjector({ items, containerRef }: LabelProjectorProps) {
       el.style.display = "inline-block";
       if (item.kind === "cardinal" || item.kind === "intercardinal") {
         el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -50%)`;
+      } else if (item.kind === "moon") {
+        // Place Moon label clear above the Moon disc at all FOV zoom levels
+        const offsetY = Math.max(18, moonScreenRadiusPx + 14);
+        el.style.transform = `translate3d(${sx.toFixed(1)}px, ${(sy - offsetY).toFixed(1)}px, 0) translate(-50%, -100%)`;
       } else {
         el.style.transform = `translate3d(${(sx + 8).toFixed(1)}px, ${(sy - 14).toFixed(1)}px, 0)`;
       }

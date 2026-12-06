@@ -1,5 +1,5 @@
-import SkyViewerPhase2 from "@/components/SkyViewerPhase2";
+import SkyViewer from "@/components/SkyViewer";
 
 export default function Home() {
-  return <SkyViewerPhase2 />;
+  return <SkyViewer />;
 }

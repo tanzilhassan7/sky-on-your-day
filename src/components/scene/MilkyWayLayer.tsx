@@ -2,7 +2,9 @@
 
 import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
+import { useFrame } from "@react-three/fiber";
 import { eqjToThreeMatrixElements } from "@/lib/astronomy";
+import type { SkyTransitionState } from "./transitionTypes";
 
 const MW_RADIUS = 216;
 const NASA_MW_TEXTURE_URL = "/textures/milkyway-2020-4k.webp";
@@ -55,14 +57,19 @@ const MW_FRAGMENT_SHADER = /* glsl */ `
 interface MilkyWayLayerProps {
   rotEqjHor: number[][];
   visible: boolean;
+  transitionRef: React.RefObject<SkyTransitionState>;
 }
 
 export default function MilkyWayLayer({
   rotEqjHor,
   visible,
+  transitionRef,
 }: MilkyWayLayerProps) {
   const meshRef = useRef<THREE.Mesh>(null);
   const materialRef = useRef<THREE.ShaderMaterial>(null);
+  const baseMatrix = useRef(new THREE.Matrix4());
+  const spinQuat = useRef(new THREE.Quaternion());
+  const spinMatrix = useRef(new THREE.Matrix4());
 
   const uniforms = useMemo(
     () => ({
@@ -117,10 +124,30 @@ export default function MilkyWayLayer({
   useLayoutEffect(() => {
     const mesh = meshRef.current;
     if (!mesh) return;
+    baseMatrix.current.set(...eqjToThreeMatrixElements(rotEqjHor));
     mesh.matrixAutoUpdate = false;
-    mesh.matrix.set(...eqjToThreeMatrixElements(rotEqjHor));
+    mesh.matrix.copy(baseMatrix.current);
     mesh.updateMatrixWorld(true);
   }, [rotEqjHor]);
+
+  useFrame(() => {
+    const mesh = meshRef.current;
+    const tr = transitionRef.current;
+    if (!mesh || !tr) return;
+    if (tr.active) {
+      const activeRot = tr.targetSky ? tr.targetSky.rotEqjHor : rotEqjHor;
+      baseMatrix.current.set(...eqjToThreeMatrixElements(activeRot));
+      spinQuat.current.setFromAxisAngle(tr.poleAxis, tr.spinAngle);
+      spinMatrix.current.makeRotationFromQuaternion(spinQuat.current);
+      spinMatrix.current.multiply(baseMatrix.current);
+      mesh.matrixAutoUpdate = false;
+      mesh.matrix.copy(spinMatrix.current);
+      mesh.updateMatrixWorld(true);
+    } else {
+      mesh.matrix.copy(baseMatrix.current);
+      mesh.updateMatrixWorld(true);
+    }
+  });
 
   return (
     <mesh ref={meshRef} frustumCulled={false} renderOrder={-5}>

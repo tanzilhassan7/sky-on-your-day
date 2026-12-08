@@ -6,6 +6,7 @@ import type { SkyState } from "@/lib/astronomy";
 import SkyCameraRig from "./SkyCameraRig";
 import SkyDome from "./SkyDome";
 import StarField from "./StarField";
+import StarTrails from "./StarTrails";
 import MilkyWayLayer from "./MilkyWayLayer";
 import SolarSystemBodies from "./SolarSystemBodies";
 import HorizonAtmosphere from "./HorizonAtmosphere";
@@ -14,6 +15,7 @@ import {
   LabelProjector,
   useSkyOverlayLabels,
 } from "./ProjectedLabelsLayer";
+import type { SkyTransitionState } from "./transitionTypes";
 
 interface SkyCanvasProps {
   sky: SkyState;
@@ -24,6 +26,7 @@ interface SkyCanvasProps {
   viewVersion: number;
   reducedMotion: boolean;
   showTempStarLabels: boolean;
+  transitionRef: React.RefObject<SkyTransitionState>;
   onCameraChange?: (azDeg: number, altDeg: number, fovDeg: number) => void;
 }
 
@@ -36,6 +39,7 @@ export default function SkyCanvas({
   viewVersion,
   reducedMotion,
   showTempStarLabels,
+  transitionRef,
   onCameraChange,
 }: SkyCanvasProps) {
   const overlayRef = useRef<HTMLDivElement>(null);
@@ -63,18 +67,29 @@ export default function SkyCanvas({
           onCameraChange={onCameraChange}
         />
         <SkyDome sunAltitudeDeg={sky.sun.altitudeDeg} />
-        <MilkyWayLayer rotEqjHor={sky.rotEqjHor} visible={showStars} />
+        <MilkyWayLayer
+          rotEqjHor={sky.rotEqjHor}
+          visible={showStars}
+          transitionRef={transitionRef}
+        />
         <StarField
           rotEqjHor={sky.rotEqjHor}
           visible={showStars}
           fovDeg={fovDeg}
           reducedMotion={reducedMotion}
+          transitionRef={transitionRef}
+        />
+        <StarTrails
+          rotEqjHor={sky.rotEqjHor}
+          visible={showStars}
+          transitionRef={transitionRef}
         />
         <SolarSystemBodies
           sun={sky.sun}
           moon={sky.moon}
           planets={sky.planets}
           showPlanetsInDaytime={showStars}
+          transitionRef={transitionRef}
         />
         <HorizonAtmosphere />
         <LabelProjector items={overlayLabels} containerRef={overlayRef} />

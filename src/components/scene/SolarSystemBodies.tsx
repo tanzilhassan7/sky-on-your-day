@@ -2,11 +2,13 @@
 
 import { useLayoutEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
+import { useFrame } from "@react-three/fiber";
 import type {
   CelestialBodyState,
   MoonState,
   SolarSystemBodyName,
 } from "@/lib/astronomy";
+import type { SkyTransitionState } from "./transitionTypes";
 
 const BODY_RADIUS = 185;
 const MOON_RADIUS = 175;
@@ -46,11 +48,29 @@ const PLANET_APPEARANCE: Record<
   Neptune: { color: "#7698d4", size: 0.62 },
 };
 
+function interpolateDir(
+  out: THREE.Vector3,
+  a: { x: number; y: number; z: number },
+  b: { x: number; y: number; z: number },
+  t: number
+): THREE.Vector3 {
+  out.set(
+    a.x + (b.x - a.x) * t,
+    a.y + (b.y - a.y) * t,
+    a.z + (b.z - a.z) * t
+  );
+  if (out.lengthSq() < 1e-6) {
+    out.set(b.x, b.y, b.z);
+  }
+  return out.normalize();
+}
+
 interface SolarSystemBodiesProps {
   sun: CelestialBodyState;
   moon: MoonState;
   planets: CelestialBodyState[];
   showPlanetsInDaytime: boolean;
+  transitionRef: React.RefObject<SkyTransitionState>;
 }
 
 export default function SolarSystemBodies({
@@ -58,8 +78,15 @@ export default function SolarSystemBodies({
   moon,
   planets,
   showPlanetsInDaytime,
+  transitionRef,
 }: SolarSystemBodiesProps) {
   const moonMaterialRef = useRef<THREE.ShaderMaterial>(null);
+  const sunMeshRef = useRef<THREE.Mesh>(null);
+  const moonMeshRef = useRef<THREE.Mesh>(null);
+  const planetRefs = useRef<(THREE.Mesh | null)[]>([]);
+  const tmpDir = useRef(new THREE.Vector3());
+  const tmpSunDir = useRef(new THREE.Vector3());
+  const tmpMoonDir = useRef(new THREE.Vector3());
 
   const moonSunDir = useMemo(() => {
     const sx = sun.three.x * sun.distanceAu - moon.three.x * moon.distanceAu;
@@ -81,58 +108,119 @@ export default function SolarSystemBodies({
     mat.uniforms.uSunDir.value.copy(moonSunDir);
   }, [moonSunDir]);
 
-  const sunPos: [number, number, number] = [
-    sun.three.x * BODY_RADIUS,
-    sun.three.y * BODY_RADIUS,
-    sun.three.z * BODY_RADIUS,
-  ];
+  useFrame(() => {
+    const tr = transitionRef.current;
+    const isAnim = Boolean(tr && tr.active && tr.prevSky && tr.targetSky);
 
-  const moonPos: [number, number, number] = [
-    moon.three.x * MOON_RADIUS,
-    moon.three.y * MOON_RADIUS,
-    moon.three.z * MOON_RADIUS,
-  ];
+    const activeSun =
+      isAnim && tr?.prevSky && tr?.targetSky
+        ? interpolateDir(
+            tmpSunDir.current,
+            tr.prevSky.sun.three,
+            tr.targetSky.sun.three,
+            tr.progress
+          )
+        : tmpSunDir.current.set(sun.three.x, sun.three.y, sun.three.z);
+
+    if (sunMeshRef.current) {
+      sunMeshRef.current.visible = activeSun.y > -0.035;
+      sunMeshRef.current.position.set(
+        activeSun.x * BODY_RADIUS,
+        activeSun.y * BODY_RADIUS,
+        activeSun.z * BODY_RADIUS
+      );
+    }
+
+    const activeMoon =
+      isAnim && tr?.prevSky && tr?.targetSky
+        ? interpolateDir(
+            tmpMoonDir.current,
+            tr.prevSky.moon.three,
+            tr.targetSky.moon.three,
+            tr.progress
+          )
+        : tmpMoonDir.current.set(moon.three.x, moon.three.y, moon.three.z);
+
+    if (moonMeshRef.current) {
+      moonMeshRef.current.visible = activeMoon.y > -0.035;
+      moonMeshRef.current.position.set(
+        activeMoon.x * MOON_RADIUS,
+        activeMoon.y * MOON_RADIUS,
+        activeMoon.z * MOON_RADIUS
+      );
+    }
+
+    if (moonMaterialRef.current && isAnim && tr?.prevSky && tr?.targetSky) {
+      const sDist =
+        tr.prevSky.sun.distanceAu +
+        (tr.targetSky.sun.distanceAu - tr.prevSky.sun.distanceAu) * tr.progress;
+      const mDist =
+        tr.prevSky.moon.distanceAu +
+        (tr.targetSky.moon.distanceAu - tr.prevSky.moon.distanceAu) * tr.progress;
+      moonMaterialRef.current.uniforms.uSunDir.value
+        .set(
+          activeSun.x * sDist - activeMoon.x * mDist,
+          activeSun.y * sDist - activeMoon.y * mDist,
+          activeSun.z * sDist - activeMoon.z * mDist
+        )
+        .normalize();
+    } else if (moonMaterialRef.current) {
+      moonMaterialRef.current.uniforms.uSunDir.value.copy(moonSunDir);
+    }
+
+    const sunIsUp = activeSun.y > 0;
+    for (let i = 0; i < planets.length; i++) {
+      const mesh = planetRefs.current[i];
+      if (!mesh) continue;
+      const pTarget = tr?.active && tr.targetSky ? tr.targetSky.planets[i] : planets[i];
+      const pPrev = tr?.active && tr.prevSky ? tr.prevSky.planets[i] : pTarget;
+      const dir =
+        isAnim && tr
+          ? interpolateDir(tmpDir.current, pPrev.three, pTarget.three, tr.progress)
+          : tmpDir.current.set(
+              pTarget.three.x,
+              pTarget.three.y,
+              pTarget.three.z
+            );
+
+      mesh.visible = dir.y > -0.01 && (!sunIsUp || showPlanetsInDaytime);
+      mesh.position.set(
+        dir.x * BODY_RADIUS,
+        dir.y * BODY_RADIUS,
+        dir.z * BODY_RADIUS
+      );
+    }
+  });
 
   return (
     <group>
-      {/* Sun */}
-      {sun.altitudeDeg > -2 && (
-        <mesh position={sunPos}>
-          <sphereGeometry args={[3.4, 24, 24]} />
-          <meshBasicMaterial color="#f6dfb0" />
-        </mesh>
-      )}
+      <mesh ref={sunMeshRef} visible={sun.altitudeDeg > -2}>
+        <sphereGeometry args={[3.4, 24, 24]} />
+        <meshBasicMaterial color="#f6dfb0" />
+      </mesh>
 
-      {/* Moon with physically oriented Sun-lit phase */}
-      {moon.altitudeDeg > -2 && (
-        <mesh position={moonPos}>
-          <sphereGeometry args={[4.2, 36, 36]} />
-          <shaderMaterial
-            ref={moonMaterialRef}
-            vertexShader={MOON_VERTEX_SHADER}
-            fragmentShader={MOON_FRAGMENT_SHADER}
-            uniforms={moonUniforms}
-          />
-        </mesh>
-      )}
+      <mesh ref={moonMeshRef} visible={moon.altitudeDeg > -2}>
+        <sphereGeometry args={[4.2, 36, 36]} />
+        <shaderMaterial
+          ref={moonMaterialRef}
+          vertexShader={MOON_VERTEX_SHADER}
+          fragmentShader={MOON_FRAGMENT_SHADER}
+          uniforms={moonUniforms}
+        />
+      </mesh>
 
-      {/* Planets */}
-      {planets.map((planet) => {
-        if (!planet.aboveHorizon && planet.altitudeDeg < -0.5) return null;
-        if (sun.aboveHorizon && !showPlanetsInDaytime) return null;
-
+      {planets.map((planet, idx) => {
         const style =
           PLANET_APPEARANCE[
             planet.name as Exclude<SolarSystemBodyName, "Sun" | "Moon">
           ];
-        const pos: [number, number, number] = [
-          planet.three.x * BODY_RADIUS,
-          planet.three.y * BODY_RADIUS,
-          planet.three.z * BODY_RADIUS,
-        ];
-
         return (
-          <mesh key={planet.name} position={pos}>
+          <mesh
+            key={planet.name}
+            ref={(el) => {
+              planetRefs.current[idx] = el;
+            }}
+          >
             <sphereGeometry args={[style.size, 16, 16]} />
             <meshBasicMaterial color={style.color} />
           </mesh>

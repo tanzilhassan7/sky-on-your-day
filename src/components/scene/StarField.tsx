@@ -9,6 +9,7 @@ import {
   eqjFromRaDec,
   eqjToThreeMatrixElements,
 } from "@/lib/astronomy";
+import type { SkyTransitionState } from "./transitionTypes";
 
 // [raHours, decDeg, mag, ci] for all HYG stars with mag <= 8.0
 type DeepStarTuple = [number, number, number, number | null];
@@ -107,6 +108,7 @@ interface StarFieldProps {
   visible: boolean;
   fovDeg: number;
   reducedMotion: boolean;
+  transitionRef: React.RefObject<SkyTransitionState>;
 }
 
 export default function StarField({
@@ -114,9 +116,13 @@ export default function StarField({
   visible,
   fovDeg,
   reducedMotion,
+  transitionRef,
 }: StarFieldProps) {
   const pointsRef = useRef<THREE.Points>(null);
   const materialRef = useRef<THREE.ShaderMaterial>(null);
+  const baseMatrix = useRef(new THREE.Matrix4());
+  const spinQuat = useRef(new THREE.Quaternion());
+  const spinMatrix = useRef(new THREE.Matrix4());
   const { gl } = useThree();
 
   const geometry = useMemo(() => {
@@ -175,15 +181,34 @@ export default function StarField({
   useLayoutEffect(() => {
     const pts = pointsRef.current;
     if (!pts) return;
+    baseMatrix.current.set(...eqjToThreeMatrixElements(rotEqjHor));
     pts.matrixAutoUpdate = false;
-    pts.matrix.set(...eqjToThreeMatrixElements(rotEqjHor));
+    pts.matrix.copy(baseMatrix.current);
     pts.updateMatrixWorld(true);
   }, [rotEqjHor]);
 
   useFrame((_, delta) => {
     const mat = materialRef.current;
-    if (!mat || reducedMotion) return;
-    mat.uniforms.uTime.value += Math.min(delta, 0.05);
+    const pts = pointsRef.current;
+    if (mat && !reducedMotion) {
+      mat.uniforms.uTime.value += Math.min(delta, 0.05);
+    }
+    const tr = transitionRef.current;
+    if (pts && tr) {
+      if (tr.active) {
+        const activeRot = tr.targetSky ? tr.targetSky.rotEqjHor : rotEqjHor;
+        baseMatrix.current.set(...eqjToThreeMatrixElements(activeRot));
+        spinQuat.current.setFromAxisAngle(tr.poleAxis, tr.spinAngle);
+        spinMatrix.current.makeRotationFromQuaternion(spinQuat.current);
+        spinMatrix.current.multiply(baseMatrix.current);
+        pts.matrixAutoUpdate = false;
+        pts.matrix.copy(spinMatrix.current);
+        pts.updateMatrixWorld(true);
+      } else {
+        pts.matrix.copy(baseMatrix.current);
+        pts.updateMatrixWorld(true);
+      }
+    }
   });
 
   return (

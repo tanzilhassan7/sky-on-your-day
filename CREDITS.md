@@ -45,5 +45,9 @@ THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND 
 - **Source**: Don Cross, `astronomy-engine` — https://github.com/cosinekitty/astronomy
 - **License**: MIT License
 
+### 6. Typography
+- **Cormorant Garamond** & **IBM Plex Mono** (self-hosted `.woff2` files in `src/app/fonts/`)
+- **License**: SIL Open Font License 1.1 (OFL-1.1)
+
 ## Reference Templates
 - None used yet. Any borrowed assets added under `/references` will be license-verified and recorded here.

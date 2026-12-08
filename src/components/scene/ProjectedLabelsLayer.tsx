@@ -150,7 +150,8 @@ export function LabelProjector({ items, containerRef }: LabelProjectorProps) {
       el.style.position = "absolute";
       el.style.left = "0px";
       el.style.top = "0px";
-      el.style.fontFamily = "ui-monospace, SFMono-Regular, Menlo, monospace";
+      el.style.fontFamily =
+        "var(--font-mono), ui-monospace, SFMono-Regular, Menlo, monospace";
       el.style.whiteSpace = "nowrap";
       el.style.pointerEvents = "none";
       el.style.userSelect = "none";

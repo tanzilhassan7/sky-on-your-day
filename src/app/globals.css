@@ -1,5 +1,14 @@
 @import "tailwindcss";
 
+@theme inline {
+  --font-serif: var(--font-serif), Georgia, serif;
+  --font-mono: var(--font-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
+  --color-ink: #07080c;
+  --color-navy: #0e1424;
+  --color-ivory: #ede6d6;
+  --color-brass: #b89b5e;
+}
+
 html,
 body {
   margin: 0;
@@ -8,5 +17,18 @@ body {
   height: 100%;
   background-color: #07080c;
   color: #ede6d6;
+  font-family: var(--font-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
   overflow: hidden;
+  color-scheme: dark;
+}
+
+/* Native date/time picker styling in dark ink theme */
+input[type="date"],
+input[type="time"] {
+  color-scheme: dark;
+}
+
+*:focus-visible {
+  outline: 1px solid #b89b5e;
+  outline-offset: 2px;
 }

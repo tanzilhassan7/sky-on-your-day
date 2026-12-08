@@ -8,6 +8,7 @@ import type {
   MoonState,
   SolarSystemBodyName,
 } from "@/lib/astronomy";
+import { computeSkyTwilightParams } from "./twilight";
 import type { SkyTransitionState } from "./transitionTypes";
 
 const BODY_RADIUS = 185;
@@ -23,6 +24,7 @@ const MOON_VERTEX_SHADER = /* glsl */ `
 
 const MOON_FRAGMENT_SHADER = /* glsl */ `
   uniform vec3 uSunDir;
+  uniform float uSkyWash;
   varying vec3 vWorldNormal;
   void main() {
     float ndotl = dot(normalize(vWorldNormal), normalize(uSunDir));
@@ -31,7 +33,8 @@ const MOON_FRAGMENT_SHADER = /* glsl */ `
     vec3 sunlit = vec3(0.93, 0.90, 0.84) * limb;
     vec3 earthshine = vec3(0.06, 0.08, 0.12);
     vec3 color = mix(earthshine, sunlit, lit);
-    gl_FragColor = vec4(color, 1.0);
+    float alpha = mix(1.0 - 0.85 * uSkyWash, 1.0, lit);
+    gl_FragColor = vec4(color, alpha);
   }
 `;
 
@@ -98,6 +101,7 @@ export default function SolarSystemBodies({
   const moonUniforms = useMemo(
     () => ({
       uSunDir: { value: new THREE.Vector3(1, 0, 0) },
+      uSkyWash: { value: 0 },
     }),
     []
   );
@@ -150,25 +154,35 @@ export default function SolarSystemBodies({
       );
     }
 
-    if (moonMaterialRef.current && isAnim && tr?.prevSky && tr?.targetSky) {
-      const sDist =
-        tr.prevSky.sun.distanceAu +
-        (tr.targetSky.sun.distanceAu - tr.prevSky.sun.distanceAu) * tr.progress;
-      const mDist =
-        tr.prevSky.moon.distanceAu +
-        (tr.targetSky.moon.distanceAu - tr.prevSky.moon.distanceAu) * tr.progress;
-      moonMaterialRef.current.uniforms.uSunDir.value
-        .set(
-          activeSun.x * sDist - activeMoon.x * mDist,
-          activeSun.y * sDist - activeMoon.y * mDist,
-          activeSun.z * sDist - activeMoon.z * mDist
-        )
-        .normalize();
-    } else if (moonMaterialRef.current) {
-      moonMaterialRef.current.uniforms.uSunDir.value.copy(moonSunDir);
+    const activeSunAlt =
+      isAnim && tr?.prevSky && tr?.targetSky
+        ? tr.prevSky.sun.altitudeDeg +
+          (tr.targetSky.sun.altitudeDeg - tr.prevSky.sun.altitudeDeg) *
+            tr.progress
+        : sun.altitudeDeg;
+    const tw = computeSkyTwilightParams(activeSunAlt, showPlanetsInDaytime);
+
+    if (moonMaterialRef.current) {
+      moonMaterialRef.current.uniforms.uSkyWash.value = tw.ridgeDayTint;
+      if (isAnim && tr?.prevSky && tr?.targetSky) {
+        const sDist =
+          tr.prevSky.sun.distanceAu +
+          (tr.targetSky.sun.distanceAu - tr.prevSky.sun.distanceAu) * tr.progress;
+        const mDist =
+          tr.prevSky.moon.distanceAu +
+          (tr.targetSky.moon.distanceAu - tr.prevSky.moon.distanceAu) * tr.progress;
+        moonMaterialRef.current.uniforms.uSunDir.value
+          .set(
+            activeSun.x * sDist - activeMoon.x * mDist,
+            activeSun.y * sDist - activeMoon.y * mDist,
+            activeSun.z * sDist - activeMoon.z * mDist
+          )
+          .normalize();
+      } else {
+        moonMaterialRef.current.uniforms.uSunDir.value.copy(moonSunDir);
+      }
     }
 
-    const sunIsUp = activeSun.y > 0;
     for (let i = 0; i < planets.length; i++) {
       const mesh = planetRefs.current[i];
       if (!mesh) continue;
@@ -183,7 +197,7 @@ export default function SolarSystemBodies({
               pTarget.three.z
             );
 
-      mesh.visible = dir.y > -0.01 && (!sunIsUp || showPlanetsInDaytime);
+      mesh.visible = dir.y > -0.01 && tw.showPlanets;
       mesh.position.set(
         dir.x * BODY_RADIUS,
         dir.y * BODY_RADIUS,
@@ -206,6 +220,7 @@ export default function SolarSystemBodies({
           vertexShader={MOON_VERTEX_SHADER}
           fragmentShader={MOON_FRAGMENT_SHADER}
           uniforms={moonUniforms}
+          transparent
         />
       </mesh>
 

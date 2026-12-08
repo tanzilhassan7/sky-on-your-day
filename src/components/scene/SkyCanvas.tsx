@@ -20,6 +20,7 @@ import type { SkyTransitionState } from "./transitionTypes";
 interface SkyCanvasProps {
   sky: SkyState;
   showStars: boolean;
+  forceShowStars: boolean;
   viewAzDeg: number;
   viewAltDeg: number;
   fovDeg: number;
@@ -33,6 +34,7 @@ interface SkyCanvasProps {
 export default function SkyCanvas({
   sky,
   showStars,
+  forceShowStars,
   viewAzDeg,
   viewAltDeg,
   fovDeg,
@@ -66,32 +68,44 @@ export default function SkyCanvas({
           reducedMotion={reducedMotion}
           onCameraChange={onCameraChange}
         />
-        <SkyDome sunAltitudeDeg={sky.sun.altitudeDeg} />
+        <SkyDome
+          sunAltitudeDeg={sky.sun.altitudeDeg}
+          sunDirThree={sky.sun.three}
+          forceShowStars={forceShowStars}
+          transitionRef={transitionRef}
+        />
         <MilkyWayLayer
           rotEqjHor={sky.rotEqjHor}
-          visible={showStars}
+          sunAltitudeDeg={sky.sun.altitudeDeg}
+          forceShowStars={forceShowStars}
           transitionRef={transitionRef}
         />
         <StarField
           rotEqjHor={sky.rotEqjHor}
-          visible={showStars}
+          sunAltitudeDeg={sky.sun.altitudeDeg}
+          forceShowStars={forceShowStars}
           fovDeg={fovDeg}
           reducedMotion={reducedMotion}
           transitionRef={transitionRef}
         />
         <StarTrails
           rotEqjHor={sky.rotEqjHor}
-          visible={showStars}
+          sunAltitudeDeg={sky.sun.altitudeDeg}
+          forceShowStars={forceShowStars}
           transitionRef={transitionRef}
         />
         <SolarSystemBodies
           sun={sky.sun}
           moon={sky.moon}
           planets={sky.planets}
-          showPlanetsInDaytime={showStars}
+          showPlanetsInDaytime={forceShowStars}
           transitionRef={transitionRef}
         />
-        <HorizonAtmosphere />
+        <HorizonAtmosphere
+          sunAltitudeDeg={sky.sun.altitudeDeg}
+          forceShowStars={forceShowStars}
+          transitionRef={transitionRef}
+        />
         <LabelProjector items={overlayLabels} containerRef={overlayRef} />
         <Effects />
       </Canvas>

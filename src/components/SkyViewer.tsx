@@ -19,14 +19,17 @@ import {
 } from "@/lib/url/skyParams";
 import {
   CARDINAL_AZIMUTH,
-  DEFAULT_FOV_DEG,
   DEFAULT_VIEW_ALT_DEG,
   useSkyStore,
   type CardinalDirection,
 } from "@/store/useSkyStore";
 import SkyCanvas from "./scene/SkyCanvas";
+import { getTwilightStateInfo } from "./scene/twilight";
 import type { SkyTransitionState } from "./scene/transitionTypes";
-import SkyInputForm, { type SkyFormSubmitPayload } from "./ui/SkyInputForm";
+import SkyInputForm, {
+  formatDisplayDate,
+  type SkyFormSubmitPayload,
+} from "./ui/SkyInputForm";
 import DaytimeNotice from "./ui/DaytimeNotice";
 
 const emptySubscribe = () => () => {};
@@ -81,11 +84,7 @@ export default function SkyViewer() {
     az: number;
     alt: number;
     fov: number;
-  }>({
-    az: 0,
-    alt: DEFAULT_VIEW_ALT_DEG,
-    fov: DEFAULT_FOV_DEG,
-  });
+  } | null>(null);
 
   const [formExpanded, setFormExpanded] = useState(true);
   const [isAnimating, setIsAnimating] = useState(false);
@@ -95,6 +94,7 @@ export default function SkyViewer() {
     active: false,
     spinAngle: 0,
     trailAngle: 0,
+    trailStrength: 0,
     progress: 1,
     poleAxis: new THREE.Vector3(0, 1, 0),
     prevSky: null,
@@ -179,6 +179,7 @@ export default function SkyViewer() {
     transitionRef.current.active = false;
     transitionRef.current.spinAngle = 0;
     transitionRef.current.trailAngle = 0;
+    transitionRef.current.trailStrength = 0;
     transitionRef.current.progress = 1;
     setIsAnimating(false);
   }, []);
@@ -252,6 +253,7 @@ export default function SkyViewer() {
         active: true,
         spinAngle: -4 * Math.PI,
         trailAngle: 0,
+        trailStrength: 0,
         progress: 0,
         poleAxis: pole,
         prevSky,
@@ -261,6 +263,7 @@ export default function SkyViewer() {
       const animProxy = {
         spinAngle: -4 * Math.PI,
         trailAngle: 0,
+        trailStrength: 0,
         progress: 0,
         timeMs: startMs,
       };
@@ -271,6 +274,7 @@ export default function SkyViewer() {
         onUpdate: () => {
           transitionRef.current.spinAngle = animProxy.spinAngle;
           transitionRef.current.trailAngle = animProxy.trailAngle;
+          transitionRef.current.trailStrength = animProxy.trailStrength;
           transitionRef.current.progress = animProxy.progress;
 
           if (dateCounterRef.current) {
@@ -278,8 +282,8 @@ export default function SkyViewer() {
               zone: nextSky.observer.timezone,
             });
             dateCounterRef.current.textContent = dt.isValid
-              ? dt.toFormat("yyyy · MMM dd · HH:mm")
-              : `${payload.date} · ${payload.time}`;
+              ? dt.toFormat("dd LLL yyyy · HH:mm")
+              : `${formatDisplayDate(payload.date)} · ${payload.time}`;
           }
         },
         onComplete: () => {
@@ -299,11 +303,13 @@ export default function SkyViewer() {
         },
         0
       );
+      // Shorter bright-star arcs ramp up before peak speed (~1.7s) and fade as sphere decelerates
       tl.to(
         animProxy,
         {
-          trailAngle: 0.085,
-          duration: 1.15,
+          trailAngle: 0.036,
+          trailStrength: 1.0,
+          duration: 1.65,
           ease: "power2.out",
         },
         0
@@ -312,10 +318,11 @@ export default function SkyViewer() {
         animProxy,
         {
           trailAngle: 0,
-          duration: 1.45,
-          ease: "power2.in",
+          trailStrength: 0,
+          duration: 1.95,
+          ease: "power2.out",
         },
-        2.55
+        1.85
       );
 
       timelineRef.current = tl;
@@ -350,12 +357,18 @@ export default function SkyViewer() {
 
   const sky = skyResult.sky;
   const showStars = sky ? !sky.isDaytime || showStarsInDaytime : true;
+  const twilightInfo = sky ? getTwilightStateInfo(sky.sun.altitudeDeg) : null;
+  const activeAzDeg = cameraTelemetry ? cameraTelemetry.az : viewAzDeg;
+  const activeAltDeg = cameraTelemetry ? cameraTelemetry.alt : viewAltDeg;
+  const activeFovDeg = cameraTelemetry ? cameraTelemetry.fov : fovDeg;
 
-  const activeDirection = DIRECTIONS.find(
-    (dir) =>
-      Math.abs(shortestAngleDiff(cameraTelemetry.az, CARDINAL_AZIMUTH[dir])) <=
-      3
-  );
+  const activeDirection = cameraTelemetry
+    ? DIRECTIONS.find(
+        (dir) =>
+          Math.abs(shortestAngleDiff(cameraTelemetry.az, CARDINAL_AZIMUTH[dir])) <=
+          3
+      )
+    : undefined;
 
   const hudVisibilityClass = isAnimating
     ? "opacity-15 pointer-events-none transition-opacity duration-500"
@@ -367,6 +380,7 @@ export default function SkyViewer() {
         <SkyCanvas
           sky={sky}
           showStars={showStars}
+          forceShowStars={showStarsInDaytime}
           viewAzDeg={viewAzDeg}
           viewAltDeg={viewAltDeg}
           fovDeg={fovDeg}
@@ -386,7 +400,7 @@ export default function SkyViewer() {
 
       {/* Top-left editorial masthead, input form & daytime notice */}
       <div
-        className={`pointer-events-none absolute left-4 top-4 z-30 ${hudVisibilityClass}`}
+        className={`pointer-events-none absolute left-3 right-3 top-3 z-30 sm:left-4 sm:right-auto sm:top-4 ${hudVisibilityClass}`}
       >
         <SkyInputForm
           key={`${date}-${time}-${place.latitude}-${place.longitude}-${caption}`}
@@ -414,9 +428,9 @@ export default function SkyViewer() {
         )}
       </div>
 
-      {/* Top-right compass bearings, FOV readout, and share link */}
+      {/* Compass bearings, FOV readout, and share link (bottom dock on mobile, top-right on desktop) */}
       <div
-        className={`pointer-events-none absolute right-4 top-4 z-30 flex flex-col items-end gap-2 ${hudVisibilityClass}`}
+        className={`pointer-events-none absolute bottom-3 left-3 right-3 z-30 flex flex-col-reverse items-center gap-1.5 sm:bottom-auto sm:left-auto sm:right-4 sm:top-4 sm:flex-col sm:items-end sm:gap-2 ${hudVisibilityClass}`}
       >
         <div className="pointer-events-auto flex items-center gap-1.5 border border-[#B89B5E]/35 bg-[#07080C]/90 px-2.5 py-1.5 font-mono text-[11px]">
           {DIRECTIONS.map((dir) => {
@@ -426,7 +440,7 @@ export default function SkyViewer() {
                 key={dir}
                 type="button"
                 onClick={() => setFacing(dir)}
-                className={`cursor-pointer border px-2 py-0.5 transition-colors ${
+                className={`cursor-pointer border px-2 py-0.5 ${
                   isActive
                     ? "border-[#B89B5E] bg-[#B89B5E]/22 text-[#B89B5E]"
                     : "border-[#EDE6D6]/20 bg-transparent text-[#EDE6D6] hover:border-[#B89B5E]/60"
@@ -449,10 +463,10 @@ export default function SkyViewer() {
         </div>
 
         <div className="border-r border-[#B89B5E]/40 bg-[#07080C]/80 px-2.5 py-1 font-mono text-[10px] uppercase tracking-[0.16em] text-[#EDE6D6]/75">
-          AZ {cameraTelemetry.az.toFixed(0).padStart(3, "0")}° · ALT{" "}
-          {cameraTelemetry.alt >= 0 ? "+" : ""}
-          {cameraTelemetry.alt.toFixed(0)}° · FOV{" "}
-          {cameraTelemetry.fov.toFixed(0)}°
+          AZ {activeAzDeg.toFixed(0).padStart(3, "0")}° · ALT{" "}
+          {activeAltDeg >= 0 ? "+" : ""}
+          {activeAltDeg.toFixed(0)}° · FOV{" "}
+          {activeFovDeg.toFixed(0)}°
         </div>
       </div>
 
@@ -475,7 +489,7 @@ export default function SkyViewer() {
       )}
 
       {/* Bottom-right celestial summary & optional inscription */}
-      {sky && (
+      {sky && twilightInfo && (
         <div
           className={`pointer-events-none absolute bottom-4 right-4 z-20 hidden border-t border-[#EDE6D6]/20 bg-[#07080C]/78 pt-2 text-right sm:block ${hudVisibilityClass}`}
         >
@@ -488,7 +502,8 @@ export default function SkyViewer() {
             Moon · {sky.moon.phaseName}{" "}
             {Math.round(sky.moon.illuminatedFraction * 100)}% · Sun{" "}
             {sky.sun.altitudeDeg >= 0 ? "+" : ""}
-            {sky.sun.altitudeDeg.toFixed(1)}°
+            {sky.sun.altitudeDeg.toFixed(1)}° ·{" "}
+            <span className="text-[#B89B5E]">{twilightInfo.label}</span>
           </div>
         </div>
       )}
@@ -498,7 +513,7 @@ export default function SkyViewer() {
         <div
           role="status"
           aria-live="polite"
-          className="pointer-events-auto absolute bottom-10 left-1/2 z-40 flex -translate-x-1/2 items-center gap-4 border border-[#B89B5E]/60 bg-[#07080C]/92 px-5 py-3"
+          className="pointer-events-auto absolute bottom-16 left-1/2 z-40 flex w-[calc(100vw-24px)] max-w-[380px] -translate-x-1/2 items-center justify-between gap-4 border border-[#B89B5E]/60 bg-[#07080C]/92 px-4 py-3 sm:bottom-10 sm:w-auto sm:max-w-none sm:px-5"
         >
           <div>
             <div className="font-mono text-[9px] uppercase tracking-[0.22em] text-[#B89B5E]">
@@ -506,9 +521,9 @@ export default function SkyViewer() {
             </div>
             <div
               ref={dateCounterRef}
-              className="mt-0.5 font-mono text-base tracking-[0.12em] text-[#EDE6D6]"
+              className="mt-0.5 font-mono text-sm tracking-[0.1em] text-[#EDE6D6] sm:text-base sm:tracking-[0.12em]"
             >
-              {date} · {time}
+              {formatDisplayDate(date)} · {time}
             </div>
           </div>
           <button

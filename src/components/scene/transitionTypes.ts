@@ -7,6 +7,8 @@ export interface SkyTransitionState {
   spinAngle: number;
   /** Curved star-trail arc length in radians (peaks mid-spin, 0 at rest) */
   trailAngle: number;
+  /** Trail opacity multiplier [0, 1] that fades cleanly during deceleration */
+  trailStrength: number;
   /** Normalized progress [0, 1] for Moon & planets moving into target positions */
   progress: number;
   /** True celestial pole of date in Three.js horizontal coordinates */

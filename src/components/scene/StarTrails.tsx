@@ -10,9 +10,11 @@ import {
   eqjToThreeMatrixElements,
   type StarRecord,
 } from "@/lib/astronomy";
+import { computeSkyTwilightParams } from "./twilight";
 import type { SkyTransitionState } from "./transitionTypes";
 
-const STARS = (starsData as StarRecord[]).filter((s) => s.mag <= 4.9);
+// Bright stars only (mag <= 2.3): fewer, cleaner, iconic sky arcs
+const STARS = (starsData as StarRecord[]).filter((s) => s.mag <= 2.3);
 const TRAIL_RADIUS = 219.5;
 const ARC_SEGMENTS = 6;
 
@@ -65,13 +67,15 @@ const TRAIL_FRAGMENT_SHADER = /* glsl */ `
 
 interface StarTrailsProps {
   rotEqjHor: number[][];
-  visible: boolean;
+  sunAltitudeDeg: number;
+  forceShowStars: boolean;
   transitionRef: React.RefObject<SkyTransitionState>;
 }
 
 export default function StarTrails({
   rotEqjHor,
-  visible,
+  sunAltitudeDeg,
+  forceShowStars,
   transitionRef,
 }: StarTrailsProps) {
   const linesRef = useRef<THREE.LineSegments>(null);
@@ -96,8 +100,8 @@ export default function StarTrails({
       const pz = u.z * TRAIL_RADIUS;
       const [r, g, b] = bvToRgb(s.ci);
       const alpha = Math.max(
-        0.18,
-        Math.min(0.85, 0.78 * Math.pow(10, -0.14 * Math.max(0, s.mag + 0.2)))
+        0.24,
+        Math.min(0.75, 0.68 * Math.pow(10, -0.14 * Math.max(0, s.mag + 0.2)))
       );
 
       for (let seg = 0; seg < ARC_SEGMENTS; seg++) {
@@ -152,7 +156,22 @@ export default function StarTrails({
     const tr = transitionRef.current;
     if (!lines || !mat) return;
 
-    const showTrails = Boolean(tr && tr.active && tr.trailAngle > 0.0005 && visible);
+    const isAnim = Boolean(tr && tr.active && tr.prevSky && tr.targetSky);
+    const activeSunAlt =
+      isAnim && tr?.prevSky && tr?.targetSky
+        ? tr.prevSky.sun.altitudeDeg +
+          (tr.targetSky.sun.altitudeDeg - tr.prevSky.sun.altitudeDeg) *
+            tr.progress
+        : sunAltitudeDeg;
+    const tw = computeSkyTwilightParams(activeSunAlt, forceShowStars);
+
+    const showTrails = Boolean(
+      tr &&
+        tr.active &&
+        tr.trailAngle > 0.0004 &&
+        tr.trailStrength > 0.004 &&
+        tw.starOpacity > 0.01
+    );
     lines.visible = showTrails;
     if (!showTrails || !tr) return;
 
@@ -168,8 +187,8 @@ export default function StarTrails({
 
     mat.uniforms.uPoleAxis.value.copy(tr.poleAxis);
     mat.uniforms.uTrailAngle.value = tr.trailAngle;
-    mat.uniforms.uTrailStrength.value = Math.min(1, tr.trailAngle / 0.045);
-    mat.uniforms.uOpacity.value = visible ? 1.0 : 0.0;
+    mat.uniforms.uTrailStrength.value = tr.trailStrength;
+    mat.uniforms.uOpacity.value = tw.starOpacity;
   });
 
   return (

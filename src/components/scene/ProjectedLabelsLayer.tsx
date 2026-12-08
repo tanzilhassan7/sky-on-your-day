@@ -264,9 +264,9 @@ export function LabelProjector({ items, containerRef }: LabelProjectorProps) {
       if (item.kind === "cardinal" || item.kind === "intercardinal") {
         el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -50%)`;
       } else if (item.kind === "moon") {
-        // Place Moon label clear above the Moon disc at all FOV zoom levels
-        const offsetY = Math.max(18, moonScreenRadiusPx + 14);
-        el.style.transform = `translate3d(${sx.toFixed(1)}px, ${(sy - offsetY).toFixed(1)}px, 0) translate(-50%, -100%)`;
+        // Place Moon label cleanly below the disc so it never covers the Moon or nearby upper planets
+        const offsetY = Math.max(16, moonScreenRadiusPx + 12);
+        el.style.transform = `translate3d(${sx.toFixed(1)}px, ${(sy + offsetY).toFixed(1)}px, 0) translate(-50%, 0)`;
       } else {
         el.style.transform = `translate3d(${(sx + 8).toFixed(1)}px, ${(sy - 14).toFixed(1)}px, 0)`;
       }

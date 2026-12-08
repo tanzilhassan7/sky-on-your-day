@@ -2,6 +2,9 @@
 
 import { useMemo } from "react";
 import * as THREE from "three";
+import { useFrame } from "@react-three/fiber";
+import { computeSkyTwilightParams } from "./twilight";
+import type { SkyTransitionState } from "./transitionTypes";
 
 const HORIZON_RADIUS = 180;
 
@@ -198,7 +201,45 @@ const GROUND_FRAGMENT_SHADER = /* glsl */ `
   }
 `;
 
-export default function HorizonAtmosphere() {
+interface HorizonAtmosphereProps {
+  sunAltitudeDeg: number;
+  forceShowStars: boolean;
+  transitionRef: React.RefObject<SkyTransitionState>;
+}
+
+const NIGHT_COLORS = {
+  farCrest: new THREE.Color("#162038"),
+  farBase: new THREE.Color("#1C2842"),
+  midCrest: new THREE.Color("#0E1526"),
+  midBase: new THREE.Color("#151F36"),
+  nearCrest: new THREE.Color("#080B13"),
+  nearBase: new THREE.Color("#0D1322"),
+  farHaze: new THREE.Color("#212D48"),
+  nearHaze: new THREE.Color("#1A243B"),
+  groundMist: new THREE.Color("#0E1526"),
+  groundMid: new THREE.Color("#080B13"),
+  groundDeep: new THREE.Color("#05060A"),
+};
+
+const DAY_COLORS = {
+  farCrest: new THREE.Color("#45648B"),
+  farBase: new THREE.Color("#5679A3"),
+  midCrest: new THREE.Color("#294162"),
+  midBase: new THREE.Color("#365379"),
+  nearCrest: new THREE.Color("#141F33"),
+  nearBase: new THREE.Color("#1C2C46"),
+  farHaze: new THREE.Color("#6B93BE"),
+  nearHaze: new THREE.Color("#547AA6"),
+  groundMist: new THREE.Color("#243A59"),
+  groundMid: new THREE.Color("#111A29"),
+  groundDeep: new THREE.Color("#070B12"),
+};
+
+export default function HorizonAtmosphere({
+  sunAltitudeDeg,
+  forceShowStars,
+  transitionRef,
+}: HorizonAtmosphereProps) {
   const farRidge = useMemo(() => buildSilhouetteGeometry(195, "far"), []);
   const midRidge = useMemo(() => buildSilhouetteGeometry(189, "mid"), []);
   const nearRidge = useMemo(() => buildSilhouetteGeometry(183, "near"), []);
@@ -254,6 +295,30 @@ export default function HorizonAtmosphere() {
     }),
     []
   );
+
+  useFrame(() => {
+    const tr = transitionRef.current;
+    const isAnim = Boolean(tr && tr.active && tr.prevSky && tr.targetSky);
+    const activeSunAlt =
+      isAnim && tr?.prevSky && tr?.targetSky
+        ? tr.prevSky.sun.altitudeDeg +
+          (tr.targetSky.sun.altitudeDeg - tr.prevSky.sun.altitudeDeg) *
+            tr.progress
+        : sunAltitudeDeg;
+    const t = computeSkyTwilightParams(activeSunAlt, forceShowStars).ridgeDayTint;
+
+    farRidgeUniforms.uCrestColor.value.lerpColors(NIGHT_COLORS.farCrest, DAY_COLORS.farCrest, t);
+    farRidgeUniforms.uBaseColor.value.lerpColors(NIGHT_COLORS.farBase, DAY_COLORS.farBase, t);
+    midRidgeUniforms.uCrestColor.value.lerpColors(NIGHT_COLORS.midCrest, DAY_COLORS.midCrest, t);
+    midRidgeUniforms.uBaseColor.value.lerpColors(NIGHT_COLORS.midBase, DAY_COLORS.midBase, t);
+    nearRidgeUniforms.uCrestColor.value.lerpColors(NIGHT_COLORS.nearCrest, DAY_COLORS.nearCrest, t);
+    nearRidgeUniforms.uBaseColor.value.lerpColors(NIGHT_COLORS.nearBase, DAY_COLORS.nearBase, t);
+    farHazeUniforms.uMistColor.value.lerpColors(NIGHT_COLORS.farHaze, DAY_COLORS.farHaze, t);
+    nearHazeUniforms.uMistColor.value.lerpColors(NIGHT_COLORS.nearHaze, DAY_COLORS.nearHaze, t);
+    groundUniforms.uHorizonMist.value.lerpColors(NIGHT_COLORS.groundMist, DAY_COLORS.groundMist, t);
+    groundUniforms.uMidSlope.value.lerpColors(NIGHT_COLORS.groundMid, DAY_COLORS.groundMid, t);
+    groundUniforms.uDeepInk.value.lerpColors(NIGHT_COLORS.groundDeep, DAY_COLORS.groundDeep, t);
+  });
 
   const ringGeometry = useMemo(() => {
     const points: THREE.Vector3[] = [];

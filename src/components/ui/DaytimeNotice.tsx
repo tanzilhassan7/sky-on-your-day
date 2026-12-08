@@ -14,7 +14,7 @@ export default function DaytimeNotice({
   return (
     <div
       role="status"
-      className="pointer-events-auto mt-3 max-w-[352px] border border-[#B89B5E]/55 bg-[#0E1424]/95 px-4 py-3 text-[#EDE6D6]"
+      className="pointer-events-auto mt-3 w-full border border-[#B89B5E]/55 bg-[#0E1424]/95 px-4 py-3 text-[#EDE6D6] sm:max-w-[352px]"
     >
       <div className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#B89B5E]">
         Daylight Observation

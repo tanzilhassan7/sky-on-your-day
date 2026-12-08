@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import { useFrame } from "@react-three/fiber";
 import { eqjToThreeMatrixElements } from "@/lib/astronomy";
+import { computeSkyTwilightParams } from "./twilight";
 import type { SkyTransitionState } from "./transitionTypes";
 
 const MW_RADIUS = 216;
@@ -56,13 +57,15 @@ const MW_FRAGMENT_SHADER = /* glsl */ `
 
 interface MilkyWayLayerProps {
   rotEqjHor: number[][];
-  visible: boolean;
+  sunAltitudeDeg: number;
+  forceShowStars: boolean;
   transitionRef: React.RefObject<SkyTransitionState>;
 }
 
 export default function MilkyWayLayer({
   rotEqjHor,
-  visible,
+  sunAltitudeDeg,
+  forceShowStars,
   transitionRef,
 }: MilkyWayLayerProps) {
   const meshRef = useRef<THREE.Mesh>(null);
@@ -116,12 +119,6 @@ export default function MilkyWayLayer({
   }, []);
 
   useLayoutEffect(() => {
-    const mat = materialRef.current;
-    if (!mat) return;
-    mat.uniforms.uOpacity.value = visible ? 1.0 : 0.0;
-  }, [visible]);
-
-  useLayoutEffect(() => {
     const mesh = meshRef.current;
     if (!mesh) return;
     baseMatrix.current.set(...eqjToThreeMatrixElements(rotEqjHor));
@@ -132,8 +129,22 @@ export default function MilkyWayLayer({
 
   useFrame(() => {
     const mesh = meshRef.current;
+    const mat = materialRef.current;
     const tr = transitionRef.current;
     if (!mesh || !tr) return;
+
+    const isAnim = Boolean(tr.active && tr.prevSky && tr.targetSky);
+    const activeSunAlt =
+      isAnim && tr.prevSky && tr.targetSky
+        ? tr.prevSky.sun.altitudeDeg +
+          (tr.targetSky.sun.altitudeDeg - tr.prevSky.sun.altitudeDeg) *
+            tr.progress
+        : sunAltitudeDeg;
+    const tw = computeSkyTwilightParams(activeSunAlt, forceShowStars);
+    if (mat) {
+      mat.uniforms.uOpacity.value = tw.milkyWayOpacity;
+    }
+
     if (tr.active) {
       const activeRot = tr.targetSky ? tr.targetSky.rotEqjHor : rotEqjHor;
       baseMatrix.current.set(...eqjToThreeMatrixElements(activeRot));

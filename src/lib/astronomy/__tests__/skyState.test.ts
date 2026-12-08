@@ -211,4 +211,38 @@ describe("Sky state & astronomy verification", () => {
       },
     ]);
   });
+
+  it("matches expected Sun, Moon, and Jupiter positions for London on 1969-07-20 at 21:00 local", () => {
+    const london: ObserverLocation = {
+      name: "London, England, United Kingdom",
+      latitude: 51.50853,
+      longitude: -0.12574,
+      timezone: "Europe/London",
+    };
+
+    const sky = computeSkyState({
+      date: "1969-07-20",
+      time: "21:00",
+      place: london,
+    });
+
+    // Sun: az ~304°, alt ~ -0.1° (just below horizon -> civil twilight)
+    expect(Math.abs(shortestSignedDegDiff(sky.sun.azimuthDeg, 304))).toBeLessThan(1.5);
+    expect(sky.sun.altitudeDeg).toBeCloseTo(-0.1, 0);
+    expect(sky.sun.altitudeDeg).toBeLessThan(0.5);
+    expect(sky.sun.altitudeDeg).toBeGreaterThan(-1.0);
+
+    // Moon: az ~236°, alt ~18°, ~33% lit waxing
+    expect(Math.abs(shortestSignedDegDiff(sky.moon.azimuthDeg, 236))).toBeLessThan(1.5);
+    expect(sky.moon.altitudeDeg).toBeCloseTo(18, 0);
+    expect(sky.moon.illuminatedFraction).toBeCloseTo(0.33, 1);
+    expect(sky.moon.phaseDeg).toBeGreaterThan(0);
+    expect(sky.moon.phaseDeg).toBeLessThan(180);
+
+    // Jupiter: az ~244°, alt ~20°
+    const jupiter = sky.planets.find((p) => p.name === "Jupiter");
+    expect(jupiter).toBeDefined();
+    expect(Math.abs(shortestSignedDegDiff(jupiter!.azimuthDeg, 244))).toBeLessThan(1.5);
+    expect(jupiter!.altitudeDeg).toBeCloseTo(20, 0);
+  });
 });

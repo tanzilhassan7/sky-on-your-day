@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
+import { DateTime } from "luxon";
 import {
   DEFAULT_LOCAL_TIME,
   MAX_YEAR,
@@ -9,6 +10,21 @@ import {
   type GeocodingResult,
   type ObserverLocation,
 } from "@/lib/astronomy";
+
+const MONTH_NAMES = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
+] as const;
 
 export interface SkyFormSubmitPayload {
   date: string;
@@ -27,6 +43,28 @@ interface SkyInputFormProps {
   onSubmit: (payload: SkyFormSubmitPayload) => void;
 }
 
+function splitIsoDate(isoDate: string): {
+  day: string;
+  month: number;
+  year: string;
+} {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate);
+  if (!match) {
+    return { day: "05", month: 12, year: "2026" };
+  }
+  const monthNum = Math.max(1, Math.min(12, Number(match[2])));
+  return {
+    day: String(Number(match[3])).padStart(2, "0"),
+    month: monthNum,
+    year: match[1],
+  };
+}
+
+export function formatDisplayDate(isoDate: string): string {
+  const dt = DateTime.fromISO(isoDate);
+  return dt.isValid ? dt.toFormat("dd LLL yyyy") : isoDate;
+}
+
 export default function SkyInputForm({
   initialDate,
   initialTime,
@@ -36,7 +74,10 @@ export default function SkyInputForm({
   onToggleExpand,
   onSubmit,
 }: SkyInputFormProps) {
-  const [draftDate, setDraftDate] = useState(initialDate);
+  const initialParts = splitIsoDate(initialDate);
+  const [draftDay, setDraftDay] = useState(initialParts.day);
+  const [draftMonth, setDraftMonth] = useState<number>(initialParts.month);
+  const [draftYear, setDraftYear] = useState(initialParts.year);
   const [draftTime, setDraftTime] = useState(initialTime || DEFAULT_LOCAL_TIME);
   const [draftPlace, setDraftPlace] = useState<ObserverLocation>(initialPlace);
   const [draftCaption, setDraftCaption] = useState(initialCaption);
@@ -166,22 +207,38 @@ export default function SkyInputForm({
     e.preventDefault();
     setFormError(null);
 
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(draftDate)) {
-      setFormError("Enter a valid date (YYYY-MM-DD).");
+    if (!/^\d{1,2}$/.test(draftDay.trim()) || !/^\d{4}$/.test(draftYear.trim())) {
+      setFormError("Enter a valid day and 4-digit year (e.g. 20 Jul 1969).");
       return;
     }
-    const year = Number(draftDate.slice(0, 4));
-    if (year < MIN_YEAR || year > MAX_YEAR) {
+
+    const dayNum = Number(draftDay.trim());
+    const yearNum = Number(draftYear.trim());
+    if (yearNum < MIN_YEAR || yearNum > MAX_YEAR) {
       setFormError(`Dates are supported between ${MIN_YEAR} and ${MAX_YEAR}.`);
       return;
     }
+
+    const parsedDate = DateTime.fromObject({
+      year: yearNum,
+      month: draftMonth,
+      day: dayNum,
+    });
+    const isoDate = parsedDate.toISODate();
+    if (!parsedDate.isValid || !isoDate) {
+      setFormError(
+        `Enter a valid calendar date in ${MONTH_NAMES[draftMonth - 1]} ${yearNum}.`
+      );
+      return;
+    }
+
     if (!/^\d{2}:\d{2}$/.test(draftTime)) {
       setFormError("Enter a valid local time (HH:MM).");
       return;
     }
 
     onSubmit({
-      date: draftDate,
+      date: isoDate,
       time: draftTime,
       place: draftPlace,
       caption: draftCaption.trim(),
@@ -197,10 +254,10 @@ export default function SkyInputForm({
 
   if (!isExpanded) {
     return (
-      <div className="pointer-events-auto border border-[#B89B5E]/35 bg-[#07080C]/92 px-4 py-3 max-w-[340px]">
+      <div className="pointer-events-auto w-full border border-[#B89B5E]/35 bg-[#07080C]/92 px-4 py-3 sm:max-w-[340px]">
         <div className="flex items-baseline justify-between gap-4 border-b border-[#EDE6D6]/15 pb-2">
-          <h1 className="font-serif text-2xl leading-none tracking-tight text-[#EDE6D6]">
-            What was above you?
+          <h1 className="font-serif text-[22px] leading-none tracking-tight text-[#EDE6D6]">
+            What was <span className="whitespace-nowrap">above you?</span>
           </h1>
           <button
             type="button"
@@ -213,7 +270,7 @@ export default function SkyInputForm({
         <div className="mt-2 font-mono text-[11px] leading-relaxed text-[#EDE6D6]/80">
           <div>{initialPlace.name}</div>
           <div className="text-[#B89B5E]">
-            {initialDate} · {initialTime} ({initialPlace.timezone})
+            {formatDisplayDate(initialDate)} · {initialTime} ({initialPlace.timezone})
           </div>
         </div>
       </div>
@@ -223,15 +280,16 @@ export default function SkyInputForm({
   return (
     <div
       ref={containerRef}
-      className="pointer-events-auto w-[min(352px,calc(100vw-24px))] border border-[#B89B5E]/40 bg-[#07080C]/94 p-5 text-[#EDE6D6]"
+      className="pointer-events-auto w-full border border-[#B89B5E]/40 bg-[#07080C]/94 p-4 text-[#EDE6D6] sm:w-[352px] sm:p-5"
     >
       <div className="flex items-start justify-between gap-3 border-b border-[#B89B5E]/30 pb-3">
         <div>
           <div className="font-mono text-[10px] uppercase tracking-[0.22em] text-[#B89B5E]">
             Observatory Chart
           </div>
-          <h1 className="mt-1 font-serif text-[34px] leading-[1.02] tracking-tight text-[#EDE6D6]">
-            What was above you?
+          <h1 className="mt-1 font-serif text-[32px] leading-[1.04] tracking-tight text-[#EDE6D6]">
+            What was{" "}
+            <span className="whitespace-nowrap">above you?</span>
           </h1>
         </div>
         <button
@@ -245,48 +303,95 @@ export default function SkyInputForm({
       </div>
 
       <form onSubmit={handleSubmit} className="mt-4 space-y-3.5" noValidate>
-        <div className="grid grid-cols-2 gap-3">
-          <div>
-            <label
-              htmlFor="sky-date"
-              className="block font-mono text-[10px] uppercase tracking-[0.16em] text-[#EDE6D6]/70"
-            >
-              Date (1900–2100)
-            </label>
-            <input
-              id="sky-date"
-              type="date"
-              min="1900-01-01"
-              max="2100-12-31"
-              value={draftDate}
-              onChange={(e) => {
-                setDraftDate(e.target.value);
-                setFormError(null);
-              }}
-              className="mt-1 w-full border border-[#EDE6D6]/25 bg-[#0E1424] px-2.5 py-1.5 font-mono text-xs text-[#EDE6D6] focus:border-[#B89B5E] focus:outline-none"
-              required
-            />
-          </div>
+        <fieldset>
+          <legend className="block font-mono text-[10px] uppercase tracking-[0.16em] text-[#EDE6D6]/70">
+            Date ({MIN_YEAR}–{MAX_YEAR})
+          </legend>
+          <div className="mt-1 grid grid-cols-[62px_1fr_82px] gap-2">
+            <div>
+              <label htmlFor="sky-date-day" className="sr-only">
+                Day
+              </label>
+              <input
+                id="sky-date-day"
+                type="text"
+                inputMode="numeric"
+                maxLength={2}
+                placeholder="DD"
+                aria-label="Day"
+                value={draftDay}
+                onChange={(e) => {
+                  setDraftDay(e.target.value.replace(/[^\d]/g, ""));
+                  setFormError(null);
+                }}
+                className="w-full border border-[#EDE6D6]/25 bg-[#0E1424] px-2.5 py-1.5 text-center font-mono text-xs text-[#EDE6D6] focus:border-[#B89B5E] focus:outline-none"
+                required
+              />
+            </div>
 
-          <div>
-            <label
-              htmlFor="sky-time"
-              className="block font-mono text-[10px] uppercase tracking-[0.16em] text-[#EDE6D6]/70"
-            >
-              Local Time
-            </label>
-            <input
-              id="sky-time"
-              type="time"
-              value={draftTime}
-              onChange={(e) => {
-                setDraftTime(e.target.value);
-                setFormError(null);
-              }}
-              className="mt-1 w-full border border-[#EDE6D6]/25 bg-[#0E1424] px-2.5 py-1.5 font-mono text-xs text-[#EDE6D6] focus:border-[#B89B5E] focus:outline-none"
-              required
-            />
+            <div>
+              <label htmlFor="sky-date-month" className="sr-only">
+                Month
+              </label>
+              <select
+                id="sky-date-month"
+                aria-label="Month"
+                value={draftMonth}
+                onChange={(e) => {
+                  setDraftMonth(Number(e.target.value));
+                  setFormError(null);
+                }}
+                className="w-full border border-[#EDE6D6]/25 bg-[#0E1424] px-2.5 py-1.5 font-mono text-xs text-[#EDE6D6] focus:border-[#B89B5E] focus:outline-none"
+              >
+                {MONTH_NAMES.map((label, idx) => (
+                  <option key={label} value={idx + 1}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label htmlFor="sky-date-year" className="sr-only">
+                Year
+              </label>
+              <input
+                id="sky-date-year"
+                type="text"
+                inputMode="numeric"
+                maxLength={4}
+                placeholder="YYYY"
+                aria-label="Year"
+                value={draftYear}
+                onChange={(e) => {
+                  setDraftYear(e.target.value.replace(/[^\d]/g, ""));
+                  setFormError(null);
+                }}
+                className="w-full border border-[#EDE6D6]/25 bg-[#0E1424] px-2.5 py-1.5 text-center font-mono text-xs text-[#EDE6D6] focus:border-[#B89B5E] focus:outline-none"
+                required
+              />
+            </div>
           </div>
+        </fieldset>
+
+        <div>
+          <label
+            htmlFor="sky-time"
+            className="block font-mono text-[10px] uppercase tracking-[0.16em] text-[#EDE6D6]/70"
+          >
+            Local Time
+          </label>
+          <input
+            id="sky-time"
+            type="time"
+            value={draftTime}
+            onChange={(e) => {
+              setDraftTime(e.target.value);
+              setFormError(null);
+            }}
+            className="mt-1 w-full border border-[#EDE6D6]/25 bg-[#0E1424] px-2.5 py-1.5 font-mono text-xs text-[#EDE6D6] focus:border-[#B89B5E] focus:outline-none"
+            required
+          />
         </div>
 
         <div className="relative">
@@ -387,11 +492,11 @@ export default function SkyInputForm({
             </div>
           )}
 
-          <div className="mt-1.5 flex items-center justify-between font-mono text-[10px] text-[#EDE6D6]/60">
-            <span>
+          <div className="mt-1.5 flex items-center justify-between gap-2 font-mono text-[10px] text-[#EDE6D6]/60">
+            <span className="truncate">
               {latLabel}, {lonLabel}
             </span>
-            <span>{draftPlace.timezone}</span>
+            <span className="shrink-0">{draftPlace.timezone}</span>
           </div>
         </div>
 

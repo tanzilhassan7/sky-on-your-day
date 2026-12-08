@@ -9,6 +9,7 @@ import {
   eqjFromRaDec,
   eqjToThreeMatrixElements,
 } from "@/lib/astronomy";
+import { computeSkyTwilightParams } from "./twilight";
 import type { SkyTransitionState } from "./transitionTypes";
 
 // [raHours, decDeg, mag, ci] for all HYG stars with mag <= 8.0
@@ -60,6 +61,7 @@ const VERTEX_SHADER = /* glsl */ `
 
 const FRAGMENT_SHADER = /* glsl */ `
   uniform float uOpacity;
+  uniform float uMagLimit;
   uniform float uTime;
   uniform float uTwinkleStrength;
   varying vec3 vColor;
@@ -70,6 +72,8 @@ const FRAGMENT_SHADER = /* glsl */ `
 
   void main() {
     if (vWorldY < -0.015 || uOpacity <= 0.001) discard;
+    float magCut = smoothstep(uMagLimit + 0.55, uMagLimit - 0.85, vEffMag);
+    if (magCut <= 0.001) discard;
     float d = length(gl_PointCoord - vec2(0.5)) * 2.0;
     if (d > 1.0) discard;
 
@@ -91,21 +95,23 @@ const FRAGMENT_SHADER = /* glsl */ `
     float wave = sin(uTime * 3.4 + vSeed) * cos(uTime * 2.1 + vSeed * 1.7);
     float twinkle = 1.0 + uTwinkleStrength * (0.03 + 0.22 * horizonProx) * wave;
 
-    // Bright-star HDR boost scales strictly with post-extinction magnitude
-    float hdrBoost = vEffMag < 1.0
+    // Bright-star HDR boost scales strictly with post-extinction magnitude (suppressed during dusk)
+    float duskWeight = smoothstep(-2.0, -14.0, uMagLimit > 7.0 ? -18.0 : (uMagLimit - 1.15) * -2.6);
+    float hdrBoost = (vEffMag < 1.0
       ? (0.45 + (1.0 - vEffMag) * 0.65)
-      : (vEffMag < 1.8 ? (1.8 - vEffMag) * 0.2 : 0.0);
+      : (vEffMag < 1.8 ? (1.8 - vEffMag) * 0.2 : 0.0)) * (0.35 + 0.65 * duskWeight);
 
     float horizonFade = smoothstep(-0.01, 0.035, vWorldY);
     vec3 hdrColor = vColor * extTint * (1.0 + hdrBoost * (core + wideGlare * 0.4)) * twinkle;
-    float alpha = clamp(shape * baseAlpha * horizonFade * uOpacity, 0.0, 1.0);
+    float alpha = clamp(shape * baseAlpha * magCut * horizonFade * uOpacity, 0.0, 1.0);
     gl_FragColor = vec4(hdrColor, alpha);
   }
 `;
 
 interface StarFieldProps {
   rotEqjHor: number[][];
-  visible: boolean;
+  sunAltitudeDeg: number;
+  forceShowStars: boolean;
   fovDeg: number;
   reducedMotion: boolean;
   transitionRef: React.RefObject<SkyTransitionState>;
@@ -113,7 +119,8 @@ interface StarFieldProps {
 
 export default function StarField({
   rotEqjHor,
-  visible,
+  sunAltitudeDeg,
+  forceShowStars,
   fovDeg,
   reducedMotion,
   transitionRef,
@@ -162,6 +169,7 @@ export default function StarField({
     () => ({
       uPixelRatio: { value: 1 },
       uOpacity: { value: 1 },
+      uMagLimit: { value: 8.2 },
       uTime: { value: 0 },
       uTwinkleStrength: { value: 1 },
       uFovScale: { value: 1 },
@@ -173,10 +181,9 @@ export default function StarField({
     const mat = materialRef.current;
     if (!mat) return;
     mat.uniforms.uPixelRatio.value = gl.getPixelRatio();
-    mat.uniforms.uOpacity.value = visible ? 1.0 : 0.0;
     mat.uniforms.uTwinkleStrength.value = reducedMotion ? 0.0 : 1.0;
     mat.uniforms.uFovScale.value = Math.max(0.85, Math.min(1.35, 74 / fovDeg));
-  }, [gl, visible, reducedMotion, fovDeg]);
+  }, [gl, reducedMotion, fovDeg]);
 
   useLayoutEffect(() => {
     const pts = pointsRef.current;
@@ -190,10 +197,24 @@ export default function StarField({
   useFrame((_, delta) => {
     const mat = materialRef.current;
     const pts = pointsRef.current;
-    if (mat && !reducedMotion) {
-      mat.uniforms.uTime.value += Math.min(delta, 0.05);
-    }
     const tr = transitionRef.current;
+
+    const isAnim = Boolean(tr && tr.active && tr.prevSky && tr.targetSky);
+    const activeSunAlt =
+      isAnim && tr?.prevSky && tr?.targetSky
+        ? tr.prevSky.sun.altitudeDeg +
+          (tr.targetSky.sun.altitudeDeg - tr.prevSky.sun.altitudeDeg) *
+            tr.progress
+        : sunAltitudeDeg;
+    const tw = computeSkyTwilightParams(activeSunAlt, forceShowStars);
+
+    if (mat) {
+      if (!reducedMotion) {
+        mat.uniforms.uTime.value += Math.min(delta, 0.05);
+      }
+      mat.uniforms.uOpacity.value = tw.starOpacity;
+      mat.uniforms.uMagLimit.value = tw.starMagLimit;
+    }
     if (pts && tr) {
       if (tr.active) {
         const activeRot = tr.targetSky ? tr.targetSky.rotEqjHor : rotEqjHor;

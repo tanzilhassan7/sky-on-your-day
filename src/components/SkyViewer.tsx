@@ -11,6 +11,8 @@ import { computeSkyState } from "@/lib/astronomy";
 import {
   CARDINAL_AZIMUTH,
   clampFov,
+  DEFAULT_FOV_DEG,
+  DEFAULT_VIEW_ALT_DEG,
   useSkyStore,
   type CardinalDirection,
 } from "@/store/useSkyStore";
@@ -60,8 +62,8 @@ export default function SkyViewer() {
     fov: number;
   }>({
     az: 0,
-    alt: 18,
-    fov: 74,
+    alt: DEFAULT_VIEW_ALT_DEG,
+    fov: DEFAULT_FOV_DEG,
   });
 
   const mounted = useSyncExternalStore(
@@ -102,15 +104,23 @@ export default function SkyViewer() {
         : undefined;
 
     if (azParam !== null && !Number.isNaN(Number(azParam))) {
-      setViewAngles(Number(azParam), parsedAlt ?? 18, parsedFov);
+      setViewAngles(Number(azParam), parsedAlt ?? DEFAULT_VIEW_ALT_DEG, parsedFov);
     } else if (f === "N" || f === "E" || f === "S" || f === "W") {
       if (parsedFov !== undefined) {
-        setViewAngles(CARDINAL_AZIMUTH[f], parsedAlt ?? 18, parsedFov);
+        setViewAngles(
+          CARDINAL_AZIMUTH[f],
+          parsedAlt ?? DEFAULT_VIEW_ALT_DEG,
+          parsedFov
+        );
       } else {
         setFacing(f, parsedAlt);
       }
     } else if (parsedAlt !== undefined || parsedFov !== undefined) {
-      setViewAngles(CARDINAL_AZIMUTH.N, parsedAlt ?? 18, parsedFov);
+      setViewAngles(
+        CARDINAL_AZIMUTH.N,
+        parsedAlt ?? DEFAULT_VIEW_ALT_DEG,
+        parsedFov
+      );
     }
   }, [setDate, setTime, setFacing, setViewAngles, setShowTempStarLabels]);
 

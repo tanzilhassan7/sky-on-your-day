@@ -13,6 +13,7 @@ export const CARDINAL_AZIMUTH: Record<CardinalDirection, number> = {
 export const MIN_FOV_DEG = 25;
 export const MAX_FOV_DEG = 95;
 export const DEFAULT_FOV_DEG = 74;
+export const DEFAULT_VIEW_ALT_DEG = 30;
 
 export const DEFAULT_OBSERVER_PLACE: ObserverLocation = {
   name: "Delhi, India",
@@ -59,7 +60,7 @@ export const useSkyStore = create<SkyStoreState>((set) => ({
   showStarsInDaytime: false,
   facing: "N",
   viewAzDeg: 0,
-  viewAltDeg: 18,
+  viewAltDeg: DEFAULT_VIEW_ALT_DEG,
   fovDeg: DEFAULT_FOV_DEG,
   viewVersion: 0,
   showTempStarLabels: false,
@@ -72,7 +73,7 @@ export const useSkyStore = create<SkyStoreState>((set) => ({
     set((state) => ({
       facing,
       viewAzDeg: CARDINAL_AZIMUTH[facing],
-      viewAltDeg: altDeg ?? state.viewAltDeg,
+      viewAltDeg: altDeg ?? DEFAULT_VIEW_ALT_DEG,
       viewVersion: state.viewVersion + 1,
     })),
   setViewAngles: (viewAzDeg, viewAltDeg, fovDeg) =>

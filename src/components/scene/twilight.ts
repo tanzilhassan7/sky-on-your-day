@@ -253,3 +253,14 @@ export function computeSkyTwilightParams(
     ridgeDayTint: palette.dayTint,
   };
 }
+
+/**
+ * Constellation hover/tap is hidden in daytime and bright (civil) twilight (>= -6 deg),
+ * unless the user enabled "Show the stars anyway".
+ */
+export function areConstellationsInteractive(
+  sunAltitudeDeg: number,
+  forceShowStars = false
+): boolean {
+  return forceShowStars || sunAltitudeDeg < -6;
+}

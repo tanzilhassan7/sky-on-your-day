@@ -20,6 +20,10 @@ export interface ConstellationRecord {
   rank: number;
   center: [number, number]; // [raDeg in [0,360), decDeg]
   lines: [number, number][][]; // polylines of [raDeg in [0,360), decDeg]
+  brightestStar: {
+    name: string;
+    mag: number;
+  } | null;
 }
 
 export interface MilkyWayLayer {

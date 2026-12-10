@@ -2,7 +2,7 @@
 
 import { useRef } from "react";
 import { Canvas } from "@react-three/fiber";
-import type { SkyState } from "@/lib/astronomy";
+import type { ConstellationRecord, SkyState } from "@/lib/astronomy";
 import SkyCameraRig from "./SkyCameraRig";
 import SkyDome from "./SkyDome";
 import StarField from "./StarField";
@@ -10,6 +10,8 @@ import StarTrails from "./StarTrails";
 import MilkyWayLayer from "./MilkyWayLayer";
 import SolarSystemBodies from "./SolarSystemBodies";
 import HorizonAtmosphere from "./HorizonAtmosphere";
+import ConstellationLayer from "./ConstellationLayer";
+import { areConstellationsInteractive } from "./twilight";
 import Effects from "./Effects";
 import {
   LabelProjector,
@@ -21,6 +23,7 @@ interface SkyCanvasProps {
   sky: SkyState;
   showStars: boolean;
   forceShowStars: boolean;
+  isAnimating?: boolean;
   viewAzDeg: number;
   viewAltDeg: number;
   fovDeg: number;
@@ -29,12 +32,14 @@ interface SkyCanvasProps {
   showTempStarLabels: boolean;
   transitionRef: React.RefObject<SkyTransitionState>;
   onCameraChange?: (azDeg: number, altDeg: number, fovDeg: number) => void;
+  onActiveConstellationChange?: (constellation: ConstellationRecord | null) => void;
 }
 
 export default function SkyCanvas({
   sky,
   showStars,
   forceShowStars,
+  isAnimating = false,
   viewAzDeg,
   viewAltDeg,
   fovDeg,
@@ -43,8 +48,13 @@ export default function SkyCanvas({
   showTempStarLabels,
   transitionRef,
   onCameraChange,
+  onActiveConstellationChange,
 }: SkyCanvasProps) {
   const overlayRef = useRef<HTMLDivElement>(null);
+  const constellationsInteractive = areConstellationsInteractive(
+    sky.sun.altitudeDeg,
+    forceShowStars
+  );
   const overlayLabels = useSkyOverlayLabels(
     sky,
     showTempStarLabels,
@@ -93,6 +103,14 @@ export default function SkyCanvas({
           sunAltitudeDeg={sky.sun.altitudeDeg}
           forceShowStars={forceShowStars}
           transitionRef={transitionRef}
+        />
+        <ConstellationLayer
+          rotEqjHor={sky.rotEqjHor}
+          interactive={constellationsInteractive}
+          isAnimating={isAnimating}
+          fovDeg={fovDeg}
+          reducedMotion={reducedMotion}
+          onActiveChange={onActiveConstellationChange}
         />
         <SolarSystemBodies
           sun={sky.sun}

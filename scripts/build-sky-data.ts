@@ -31,6 +31,55 @@ export interface ConstellationDataRecord {
   rank: number;
   center: [number, number]; // [raDeg in [0,360), decDeg]
   lines: [number, number][][]; // polylines of [raDeg in [0,360), decDeg]
+  brightestStar: {
+    name: string;
+    mag: number;
+  } | null;
+}
+
+interface HygCatalogStar extends RawStarRecord {
+  con: string;
+  bayer: string;
+  bf: string;
+}
+
+const BAYER_NAMES: Record<string, string> = {
+  Alp: "Alpha",
+  Bet: "Beta",
+  Gam: "Gamma",
+  Del: "Delta",
+  Eps: "Epsilon",
+  Zet: "Zeta",
+  Eta: "Eta",
+  The: "Theta",
+  Iot: "Iota",
+  Kap: "Kappa",
+  Lam: "Lambda",
+  Mu: "Mu",
+  Nu: "Nu",
+  Xi: "Xi",
+  Omi: "Omicron",
+  Pi: "Pi",
+  Rho: "Rho",
+  Sig: "Sigma",
+  Tau: "Tau",
+  Ups: "Upsilon",
+  Phi: "Phi",
+  Chi: "Chi",
+  Psi: "Psi",
+  Ome: "Omega",
+};
+
+function formatHygStarName(star: HygCatalogStar): string {
+  if (star.proper) return star.proper;
+  if (star.bayer) {
+    const cleanBayer = star.bayer.replace(/-\d+$/, "");
+    const greek = BAYER_NAMES[cleanBayer] ?? cleanBayer;
+    return `${greek} ${star.con}`.trim();
+  }
+  if (star.bf) return star.bf.replace(/\s+/g, " ").trim();
+  if (star.hip) return `HIP ${star.hip}`;
+  return `${star.con} Star`;
 }
 
 export interface MilkyWayLayerRecord {
@@ -143,7 +192,7 @@ async function ensureCachedFile(filename: string, url: string): Promise<string> 
   return text;
 }
 
-function buildStars(csvText: string, maxMag: number): RawStarRecord[] {
+function parseHygStars(csvText: string, maxMag: number): HygCatalogStar[] {
   const lines = csvText.split(/\r?\n/).filter((l) => l.trim().length > 0);
   if (lines.length < 2) throw new Error("HYG CSV is empty");
 
@@ -155,6 +204,9 @@ function buildStars(csvText: string, maxMag: number): RawStarRecord[] {
   const idxDec = header.indexOf("dec");
   const idxMag = header.indexOf("mag");
   const idxCi = header.indexOf("ci");
+  const idxCon = header.indexOf("con");
+  const idxBayer = header.indexOf("bayer");
+  const idxBf = header.indexOf("bf");
 
   if (
     idxId === -1 ||
@@ -163,12 +215,13 @@ function buildStars(csvText: string, maxMag: number): RawStarRecord[] {
     idxRa === -1 ||
     idxDec === -1 ||
     idxMag === -1 ||
-    idxCi === -1
+    idxCi === -1 ||
+    idxCon === -1
   ) {
     throw new Error("Missing expected HYG columns");
   }
 
-  const stars: RawStarRecord[] = [];
+  const stars: HygCatalogStar[] = [];
   for (let i = 1; i < lines.length; i++) {
     const cols = parseCsvLine(lines[i]);
     const id = Number(cols[idxId]);
@@ -201,12 +254,26 @@ function buildStars(csvText: string, maxMag: number): RawStarRecord[] {
       ci,
       proper,
       hip,
+      con: (cols[idxCon] ?? "").trim(),
+      bayer: idxBayer >= 0 ? (cols[idxBayer] ?? "").trim() : "",
+      bf: idxBf >= 0 ? (cols[idxBf] ?? "").trim() : "",
     });
   }
 
   // Sort brightest first for deterministic output and fast brightest-star lookup
   stars.sort((a, b) => a.mag - b.mag);
   return stars;
+}
+
+function buildStars(csvText: string, maxMag: number): RawStarRecord[] {
+  return parseHygStars(csvText, maxMag).map(({ ra, dec, mag, ci, proper, hip }) => ({
+    ra,
+    dec,
+    mag,
+    ci,
+    proper,
+    hip,
+  }));
 }
 
 interface CelestialLinesFeature {
@@ -254,9 +321,28 @@ function meanLonLat(coords: [number, number][][]): [number, number] {
   return count > 0 ? [sumRa / count, sumDec / count] : [0, 0];
 }
 
+function sphericalDotRad(
+  ra1Deg: number,
+  dec1Deg: number,
+  ra2Deg: number,
+  dec2Deg: number
+): number {
+  const toRad = Math.PI / 180;
+  const r1 = ra1Deg * toRad;
+  const d1 = dec1Deg * toRad;
+  const r2 = ra2Deg * toRad;
+  const d2 = dec2Deg * toRad;
+  return (
+    Math.cos(d1) * Math.cos(r1) * Math.cos(d2) * Math.cos(r2) +
+    Math.cos(d1) * Math.sin(r1) * Math.cos(d2) * Math.sin(r2) +
+    Math.sin(d1) * Math.sin(d2)
+  );
+}
+
 function buildConstellations(
   linesJson: string,
-  metaJson: string
+  metaJson: string,
+  hygStars: HygCatalogStar[]
 ): ConstellationDataRecord[] {
   const linesFc = JSON.parse(linesJson) as { features: CelestialLinesFeature[] };
   const metaFc = JSON.parse(metaJson) as { features: CelestialMetaFeature[] };
@@ -267,6 +353,15 @@ function buildConstellations(
     const arr = metaById.get(feat.id) ?? [];
     arr.push(feat);
     metaById.set(feat.id, arr);
+  }
+
+  const starsByCon = new Map<string, HygCatalogStar[]>();
+  for (const s of hygStars) {
+    if (!s.con) continue;
+    const key = s.con.toLowerCase();
+    const list = starsByCon.get(key) ?? [];
+    list.push(s);
+    starsByCon.set(key, list);
   }
 
   const seenIds = new Map<string, number>();
@@ -323,6 +418,36 @@ function buildConstellations(
       convertedPolylines.push(...split);
     }
 
+    // Determine brightest star from HYG catalog for this constellation (disambiguating split constellations like Serpens)
+    const candidates = starsByCon.get(desig.toLowerCase()) ?? [];
+    let bestStar: HygCatalogStar | undefined;
+    if (metaCandidates.length > 1 && candidates.length > 0) {
+      const siblingCenters = metaCandidates.map((c) => [
+        toPositiveRaDeg(c.geometry.coordinates[0]),
+        c.geometry.coordinates[1],
+      ]);
+      bestStar = candidates.find((s) => {
+        const sRaDeg = s.ra * 15;
+        let bestIdx = 0;
+        let bestDot = -2;
+        for (let idx = 0; idx < siblingCenters.length; idx++) {
+          const d = sphericalDotRad(
+            sRaDeg,
+            s.dec,
+            siblingCenters[idx][0],
+            siblingCenters[idx][1]
+          );
+          if (d > bestDot) {
+            bestDot = d;
+            bestIdx = idx;
+          }
+        }
+        return metaCandidates[bestIdx] === matchedMeta;
+      });
+    } else {
+      bestStar = candidates[0];
+    }
+
     output.push({
       id: uniqueId,
       desig,
@@ -330,6 +455,12 @@ function buildConstellations(
       rank,
       center,
       lines: convertedPolylines,
+      brightestStar: bestStar
+        ? {
+            name: formatHygStarName(bestStar),
+            mag: Number(bestStar.mag.toFixed(2)),
+          }
+        : null,
     });
   }
 
@@ -369,7 +500,8 @@ async function main() {
       s.ci !== null ? Number(s.ci.toFixed(2)) : null,
     ]);
 
-  const constellations = buildConstellations(linesJson, metaJson);
+  const hygStars = parseHygStars(hygCsv, 6.5);
+  const constellations = buildConstellations(linesJson, metaJson, hygStars);
   const milkyWay = buildMilkyWay(mwJson);
 
   fs.mkdirSync(OUT_DIR, { recursive: true });

@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { computeSkyTwilightParams, getTwilightStateInfo } from "../twilight";
+import {
+  areConstellationsInteractive,
+  computeSkyTwilightParams,
+  getTwilightStateInfo,
+} from "../twilight";
 
 describe("Twilight sky model", () => {
   it("classifies the five solar altitude bands accurately", () => {
@@ -49,5 +53,15 @@ describe("Twilight sky model", () => {
     expect(fullDark.milkyWayOpacity).toBe(1);
     expect(fullDark.starOpacity).toBe(1);
     expect(fullDark.starMagLimit).toBeGreaterThanOrEqual(8.0);
+  });
+
+  it("hides constellation interactivity in daytime and bright twilight unless forceShowStars is on", () => {
+    expect(areConstellationsInteractive(30, false)).toBe(false);
+    expect(areConstellationsInteractive(-0.1, false)).toBe(false);
+    expect(areConstellationsInteractive(-6, false)).toBe(false);
+    expect(areConstellationsInteractive(-6.1, false)).toBe(true);
+    expect(areConstellationsInteractive(-25, false)).toBe(true);
+    expect(areConstellationsInteractive(30, true)).toBe(true);
+    expect(areConstellationsInteractive(-0.1, true)).toBe(true);
   });
 });

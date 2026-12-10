@@ -11,7 +11,11 @@ import {
 import * as THREE from "three";
 import gsap from "gsap";
 import { DateTime } from "luxon";
-import { computeSkyState, type SkyState } from "@/lib/astronomy";
+import {
+  computeSkyState,
+  type ConstellationRecord,
+  type SkyState,
+} from "@/lib/astronomy";
 import {
   buildShareableSkyUrl,
   encodeSkySearchParams,
@@ -24,13 +28,17 @@ import {
   type CardinalDirection,
 } from "@/store/useSkyStore";
 import SkyCanvas from "./scene/SkyCanvas";
-import { getTwilightStateInfo } from "./scene/twilight";
+import {
+  areConstellationsInteractive,
+  getTwilightStateInfo,
+} from "./scene/twilight";
 import type { SkyTransitionState } from "./scene/transitionTypes";
 import SkyInputForm, {
   formatDisplayDate,
   type SkyFormSubmitPayload,
 } from "./ui/SkyInputForm";
 import DaytimeNotice from "./ui/DaytimeNotice";
+import ConstellationCard from "./ui/ConstellationCard";
 
 const emptySubscribe = () => () => {};
 const DIRECTIONS: CardinalDirection[] = ["N", "E", "S", "W"];
@@ -89,6 +97,8 @@ export default function SkyViewer() {
   const [formExpanded, setFormExpanded] = useState(true);
   const [isAnimating, setIsAnimating] = useState(false);
   const [copiedUrl, setCopiedUrl] = useState(false);
+  const [activeConstellation, setActiveConstellation] =
+    useState<ConstellationRecord | null>(null);
 
   const transitionRef = useRef<SkyTransitionState>({
     active: false,
@@ -358,6 +368,9 @@ export default function SkyViewer() {
   const sky = skyResult.sky;
   const showStars = sky ? !sky.isDaytime || showStarsInDaytime : true;
   const twilightInfo = sky ? getTwilightStateInfo(sky.sun.altitudeDeg) : null;
+  const constellationsInteractive = sky
+    ? areConstellationsInteractive(sky.sun.altitudeDeg, showStarsInDaytime)
+    : false;
   const activeAzDeg = cameraTelemetry ? cameraTelemetry.az : viewAzDeg;
   const activeAltDeg = cameraTelemetry ? cameraTelemetry.alt : viewAltDeg;
   const activeFovDeg = cameraTelemetry ? cameraTelemetry.fov : fovDeg;
@@ -381,6 +394,7 @@ export default function SkyViewer() {
           sky={sky}
           showStars={showStars}
           forceShowStars={showStarsInDaytime}
+          isAnimating={isAnimating}
           viewAzDeg={viewAzDeg}
           viewAltDeg={viewAltDeg}
           fovDeg={fovDeg}
@@ -389,8 +403,14 @@ export default function SkyViewer() {
           showTempStarLabels={showTempStarLabels}
           transitionRef={transitionRef}
           onCameraChange={handleCameraChange}
+          onActiveConstellationChange={setActiveConstellation}
         />
       )}
+
+      <ConstellationCard
+        constellation={activeConstellation}
+        visible={constellationsInteractive && !isAnimating}
+      />
 
       {skyResult.error && (
         <div className="p-6 font-mono text-xs text-[#EDE6D6]">

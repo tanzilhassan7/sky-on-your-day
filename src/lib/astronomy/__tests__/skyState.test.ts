@@ -6,6 +6,7 @@ import {
   eqjFromRaDec,
   horizontalToAltAz,
 } from "../coordinates";
+import { describeMoonPhase } from "../bodies";
 import { computeSkyState } from "../skyState";
 import type { ObserverLocation, StarRecord } from "../types";
 
@@ -232,17 +233,48 @@ describe("Sky state & astronomy verification", () => {
     expect(sky.sun.altitudeDeg).toBeLessThan(0.5);
     expect(sky.sun.altitudeDeg).toBeGreaterThan(-1.0);
 
-    // Moon: az ~236°, alt ~18°, ~33% lit waxing
+    // Moon: az ~236°, alt ~18°, ~33% lit waxing -> Waxing Crescent
     expect(Math.abs(shortestSignedDegDiff(sky.moon.azimuthDeg, 236))).toBeLessThan(1.5);
     expect(sky.moon.altitudeDeg).toBeCloseTo(18, 0);
     expect(sky.moon.illuminatedFraction).toBeCloseTo(0.33, 1);
     expect(sky.moon.phaseDeg).toBeGreaterThan(0);
-    expect(sky.moon.phaseDeg).toBeLessThan(180);
+    expect(sky.moon.phaseDeg).toBeLessThan(84);
+    expect(sky.moon.phaseName).toBe("Waxing Crescent");
 
     // Jupiter: az ~244°, alt ~20°
     const jupiter = sky.planets.find((p) => p.name === "Jupiter");
     expect(jupiter).toBeDefined();
     expect(Math.abs(shortestSignedDegDiff(jupiter!.azimuthDeg, 244))).toBeLessThan(1.5);
     expect(jupiter!.altitudeDeg).toBeCloseTo(20, 0);
+  });
+
+  it("names Moon phases tightly around New, Quarter (±6°), and Full extremes", () => {
+    expect(describeMoonPhase(0)).toBe("New Moon");
+    expect(describeMoonPhase(2.4)).toBe("New Moon");
+    expect(describeMoonPhase(357.6)).toBe("New Moon");
+    expect(describeMoonPhase(3)).toBe("Waxing Crescent");
+    expect(describeMoonPhase(70)).toBe("Waxing Crescent");
+    expect(describeMoonPhase(83.9)).toBe("Waxing Crescent");
+
+    expect(describeMoonPhase(84)).toBe("First Quarter");
+    expect(describeMoonPhase(90)).toBe("First Quarter");
+    expect(describeMoonPhase(96)).toBe("First Quarter");
+
+    expect(describeMoonPhase(96.1)).toBe("Waxing Gibbous");
+    expect(describeMoonPhase(177.4)).toBe("Waxing Gibbous");
+
+    expect(describeMoonPhase(177.5)).toBe("Full Moon");
+    expect(describeMoonPhase(180)).toBe("Full Moon");
+    expect(describeMoonPhase(182.5)).toBe("Full Moon");
+
+    expect(describeMoonPhase(182.6)).toBe("Waning Gibbous");
+    expect(describeMoonPhase(263.9)).toBe("Waning Gibbous");
+
+    expect(describeMoonPhase(264)).toBe("Third Quarter");
+    expect(describeMoonPhase(270)).toBe("Third Quarter");
+    expect(describeMoonPhase(276)).toBe("Third Quarter");
+
+    expect(describeMoonPhase(276.1)).toBe("Waning Crescent");
+    expect(describeMoonPhase(357.4)).toBe("Waning Crescent");
   });
 });

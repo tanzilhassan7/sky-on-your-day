@@ -375,7 +375,7 @@ export default function SkyViewer() {
     : "opacity-100 transition-opacity duration-500";
 
   return (
-    <div className="relative h-screen w-screen overflow-hidden bg-[#07080C] text-[#EDE6D6]">
+    <div className="relative h-dvh w-full overflow-hidden bg-[#07080C] text-[#EDE6D6]">
       {sky && (
         <SkyCanvas
           sky={sky}

@@ -26,13 +26,13 @@ const PLANET_BODIES: readonly {
 
 export function describeMoonPhase(phaseDeg: number): string {
   const p = ((phaseDeg % 360) + 360) % 360;
-  if (p < 22.5 || p >= 337.5) return "New Moon";
-  if (p < 67.5) return "Waxing Crescent";
-  if (p < 112.5) return "First Quarter";
-  if (p < 157.5) return "Waxing Gibbous";
-  if (p < 202.5) return "Full Moon";
-  if (p < 247.5) return "Waning Gibbous";
-  if (p < 292.5) return "Third Quarter";
+  if (p < 2.5 || p >= 357.5) return "New Moon";
+  if (p < 84) return "Waxing Crescent";
+  if (p <= 96) return "First Quarter";
+  if (p < 177.5) return "Waxing Gibbous";
+  if (p <= 182.5) return "Full Moon";
+  if (p < 264) return "Waning Gibbous";
+  if (p <= 276) return "Third Quarter";
   return "Waning Crescent";
 }
 

@@ -8,7 +8,7 @@ import type {
   MoonState,
   SolarSystemBodyName,
 } from "@/lib/astronomy";
-import { computeSkyTwilightParams } from "./twilight";
+import { computeSkyTwilightParams, smoothstep } from "./twilight";
 import type { SkyTransitionState } from "./transitionTypes";
 
 const BODY_RADIUS = 185;
@@ -42,13 +42,13 @@ const PLANET_APPEARANCE: Record<
   Exclude<SolarSystemBodyName, "Sun" | "Moon">,
   { color: string; size: number }
 > = {
-  Mercury: { color: "#c9c4b8", size: 0.72 },
-  Venus: { color: "#f5ebd4", size: 1.15 },
-  Mars: { color: "#d67b54", size: 0.92 },
-  Jupiter: { color: "#e6d3b3", size: 1.1 },
-  Saturn: { color: "#dec792", size: 0.95 },
-  Uranus: { color: "#9cc4cc", size: 0.65 },
-  Neptune: { color: "#7698d4", size: 0.62 },
+  Mercury: { color: "#d6cec0", size: 0.44 },
+  Venus: { color: "#fff3d6", size: 0.68 },
+  Mars: { color: "#e07e56", size: 0.52 },
+  Jupiter: { color: "#f0dec0", size: 0.62 },
+  Saturn: { color: "#e5cf9a", size: 0.54 },
+  Uranus: { color: "#9cc4cc", size: 0.28 },
+  Neptune: { color: "#7698d4", size: 0.24 },
 };
 
 function interpolateDir(
@@ -87,6 +87,7 @@ export default function SolarSystemBodies({
   const sunMeshRef = useRef<THREE.Mesh>(null);
   const moonMeshRef = useRef<THREE.Mesh>(null);
   const planetRefs = useRef<(THREE.Mesh | null)[]>([]);
+  const planetMatRefs = useRef<(THREE.MeshBasicMaterial | null)[]>([]);
   const tmpDir = useRef(new THREE.Vector3());
   const tmpSunDir = useRef(new THREE.Vector3());
   const tmpMoonDir = useRef(new THREE.Vector3());
@@ -185,7 +186,8 @@ export default function SolarSystemBodies({
 
     for (let i = 0; i < planets.length; i++) {
       const mesh = planetRefs.current[i];
-      if (!mesh) continue;
+      const mat = planetMatRefs.current[i];
+      if (!mesh || !mat) continue;
       const pTarget = tr?.active && tr.targetSky ? tr.targetSky.planets[i] : planets[i];
       const pPrev = tr?.active && tr.prevSky ? tr.prevSky.planets[i] : pTarget;
       const dir =
@@ -196,8 +198,32 @@ export default function SolarSystemBodies({
               pTarget.three.y,
               pTarget.three.z
             );
+      const mag =
+        isAnim && tr
+          ? pPrev.magnitude + (pTarget.magnitude - pPrev.magnitude) * tr.progress
+          : pTarget.magnitude;
 
-      mesh.visible = dir.y > -0.01 && tw.showPlanets;
+      const altDeg = Math.asin(Math.max(-1, Math.min(1, dir.y))) * (180 / Math.PI);
+      const sinAlt = Math.sin((Math.max(0, altDeg) * Math.PI) / 180);
+      const airmass =
+        altDeg > 0
+          ? 1 / (sinAlt + 0.50572 * Math.pow(altDeg + 6.07995, -1.6364))
+          : 40;
+      const effMag = mag + 0.25 * Math.max(0, airmass - 1);
+
+      const magCut =
+        1 -
+        smoothstep(tw.starMagLimit - 0.85, tw.starMagLimit + 0.55, effMag);
+      const magAlpha = Math.max(
+        0.16,
+        Math.min(1.0, 0.96 * Math.pow(10, -0.095 * Math.max(0, effMag + 0.15)))
+      );
+      const horizonFade = smoothstep(-0.01, 0.035, dir.y);
+      const opacity =
+        tw.showPlanets && dir.y > -0.01 ? magCut * magAlpha * horizonFade : 0;
+
+      mat.opacity = opacity;
+      mesh.visible = opacity > 0.015;
       mesh.position.set(
         dir.x * BODY_RADIUS,
         dir.y * BODY_RADIUS,
@@ -237,7 +263,13 @@ export default function SolarSystemBodies({
             }}
           >
             <sphereGeometry args={[style.size, 16, 16]} />
-            <meshBasicMaterial color={style.color} />
+            <meshBasicMaterial
+              ref={(el) => {
+                planetMatRefs.current[idx] = el;
+              }}
+              color={style.color}
+              transparent
+            />
           </mesh>
         );
       })}

@@ -294,3 +294,83 @@ export function radToDeg(rad: number): number {
 export function degToRad(deg: number): number {
   return deg * DEG2RAD;
 }
+
+/**
+ * Computes normalized [0, 0.5] end-fade boundaries for a constellation segment of
+ * angular length `segDeg`. Caps fade at each end to at most 20% of segment length
+ * so at least 60% of the middle remains at full visibility on short segments.
+ */
+export function computeSegmentEndFadeBounds(segDeg: number): {
+  gapStartFrac: number;
+  gapFullFrac: number;
+} {
+  const safeDeg = Math.max(0.05, segDeg);
+  const gapStartFrac = Math.min(0.05, 0.1 / safeDeg);
+  const gapFullFrac = Math.max(
+    gapStartFrac + 0.03,
+    Math.min(0.2, 0.45 / safeDeg)
+  );
+  return { gapStartFrac, gapFullFrac };
+}
+
+/**
+ * Evaluates the end-fade multiplier [0, 1] at normalized position `segT` in [0, 1]
+ * along a segment of angular length `segDeg` degrees. Matches the WebGL line shader.
+ */
+export function evaluateSegmentEndFade(segT: number, segDeg: number): number {
+  const { gapStartFrac, gapFullFrac } = computeSegmentEndFadeBounds(segDeg);
+  const u = Math.min(segT, 1 - segT);
+  const t = Math.max(0, Math.min(1, (u - gapStartFrac) / (gapFullFrac - gapStartFrac)));
+  return t * t * (3 - 2 * t);
+}
+
+/**
+ * Computes trimmed 2D polyline points for a constellation segment, capping the trim
+ * at each end to at most 20% of total polyline length so short segments never vanish.
+ */
+export function computeTrimmedPolylinePoints(
+  pts: ReadonlyArray<{ x: number; y: number }>,
+  trimPx: number
+): Array<{ x: number; y: number }> {
+  if (pts.length < 2) return [];
+
+  let totalLen = 0;
+  for (let i = 0; i < pts.length - 1; i++) {
+    totalLen += Math.hypot(pts[i + 1].x - pts[i].x, pts[i + 1].y - pts[i].y);
+  }
+  if (totalLen <= 1e-4) return [];
+
+  const maxTrimEachEnd = totalLen * 0.2;
+  const effectiveTrim = Math.min(trimPx, maxTrimEachEnd);
+
+  const first = pts[0];
+  const second = pts[1];
+  const last = pts[pts.length - 1];
+  const prev = pts[pts.length - 2];
+
+  const startDx = second.x - first.x;
+  const startDy = second.y - first.y;
+  const startLen = Math.hypot(startDx, startDy);
+
+  const endDx = last.x - prev.x;
+  const endDy = last.y - prev.y;
+  const endLen = Math.hypot(endDx, endDy);
+
+  const sTrim = Math.min(effectiveTrim, startLen * 0.45);
+  const eTrim = Math.min(effectiveTrim, endLen * 0.45);
+
+  const out: Array<{ x: number; y: number }> = [
+    {
+      x: first.x + (startLen > 0 ? (startDx / startLen) * sTrim : 0),
+      y: first.y + (startLen > 0 ? (startDy / startLen) * sTrim : 0),
+    },
+  ];
+  for (let i = 1; i < pts.length - 1; i++) {
+    out.push({ x: pts[i].x, y: pts[i].y });
+  }
+  out.push({
+    x: last.x - (endLen > 0 ? (endDx / endLen) * eTrim : 0),
+    y: last.y - (endLen > 0 ? (endDy / endLen) * eTrim : 0),
+  });
+  return out;
+}

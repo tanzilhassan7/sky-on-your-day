@@ -67,9 +67,10 @@ const LINE_VERTEX_SHADER = /* glsl */ `
       : vec2(1.0, 0.0);
     vec2 normal = vec2(-tangent.y, tangent.x);
 
-    // Subtle taper near star endpoints (without clipping short segments)
-    float minDistDeg = min(aSegT, 1.0 - aSegT) * aSegDeg;
-    float taperWidth = mix(0.55, 1.0, smoothstep(0.08, min(0.75, 0.25 * aSegDeg), minDistDeg));
+    // Subtle taper near star endpoints capped at 20% of segment length
+    float endFrac = min(aSegT, 1.0 - aSegT);
+    float fadeSpan = max(0.08, min(0.20, 0.45 / max(aSegDeg, 0.05)));
+    float taperWidth = mix(0.65, 1.0, smoothstep(0.02, fadeSpan, endFrac));
 
     vec2 offsetNdc = (normal * aSide * uLineWidthPx * taperWidth) / max(uResolution, vec2(1.0));
     clipPos.xy += offsetNdc * clipPos.w;
@@ -99,11 +100,12 @@ const LINE_FRAGMENT_SHADER = /* glsl */ `
     float reveal = 1.0 - smoothstep(edge - feather, edge, vProgress);
     if (reveal <= 0.001) discard;
 
-    // Fade line near node stars so it never touches or cuts into the star core
-    float distFromNodeDeg = min(vSegT, 1.0 - vSegT) * vSegDeg;
-    float gapStart = 0.14;
-    float gapFull = min(0.88, max(0.28, vSegDeg * 0.28));
-    float endFade = smoothstep(gapStart, gapFull, distFromNodeDeg);
+    // Fade line near node stars, capped at 20% of each segment's length so short segments stay bold
+    float endFrac = min(vSegT, 1.0 - vSegT);
+    float safeDeg = max(0.05, vSegDeg);
+    float gapStartFrac = min(0.05, 0.10 / safeDeg);
+    float gapFullFrac = max(gapStartFrac + 0.03, min(0.20, 0.45 / safeDeg));
+    float endFade = smoothstep(gapStartFrac, gapFullFrac, endFrac);
 
     float absSide = abs(vSide);
     float profile = uIsGlowPass > 0.5
@@ -140,7 +142,7 @@ const NODE_VERTEX_SHADER = /* glsl */ `
     vWeight = aWeight;
     vWorldY = position.y / ${CONSTELLATION_RADIUS.toFixed(1)};
     gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0);
-    gl_PointSize = (20.0 + 8.0 * aWeight) * uPixelRatio;
+    gl_PointSize = (18.0 + 7.0 * aWeight) * uPixelRatio;
   }
 `;
 
@@ -163,8 +165,8 @@ const NODE_FRAGMENT_SHADER = /* glsl */ `
     if (d > 1.0) discard;
 
     // Tiny soft node dot + soft white-blue halo so the constellation pattern reads cleanly
-    float centerDot = exp(-d * d * 42.0) * 0.42;
-    float halo = exp(-d * d * 4.2) * (0.20 + 0.14 * vWeight);
+    float centerDot = exp(-d * d * 44.0) * 0.38;
+    float halo = exp(-d * d * 4.5) * (0.14 + 0.13 * vWeight);
     float horizonFade = smoothstep(0.0, 0.035, vWorldY);
 
     vec3 col = mix(uHaloColor, uDotColor, smoothstep(0.0, 0.25, centerDot));
@@ -457,7 +459,7 @@ export default function ConstellationLayer({
     const o = animRef.current.opacity;
     if (coreMatRef.current) {
       coreMatRef.current.uniforms.uDrawProgress.value = p;
-      coreMatRef.current.uniforms.uOpacity.value = 0.52 * o;
+      coreMatRef.current.uniforms.uOpacity.value = 0.56 * o;
     }
     if (glowMatRef.current) {
       glowMatRef.current.uniforms.uDrawProgress.value = p;

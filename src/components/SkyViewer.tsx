@@ -39,6 +39,7 @@ import SkyInputForm, {
 } from "./ui/SkyInputForm";
 import DaytimeNotice from "./ui/DaytimeNotice";
 import ConstellationCard from "./ui/ConstellationCard";
+import PosterModal from "./ui/PosterModal";
 
 const emptySubscribe = () => () => {};
 const DIRECTIONS: CardinalDirection[] = ["N", "E", "S", "W"];
@@ -97,6 +98,7 @@ export default function SkyViewer() {
   const [formExpanded, setFormExpanded] = useState(true);
   const [isAnimating, setIsAnimating] = useState(false);
   const [copiedUrl, setCopiedUrl] = useState(false);
+  const [posterOpen, setPosterOpen] = useState(false);
   const [activeConstellation, setActiveConstellation] =
     useState<ConstellationRecord | null>(null);
 
@@ -475,6 +477,15 @@ export default function SkyViewer() {
 
           <button
             type="button"
+            disabled={!sky}
+            onClick={() => setPosterOpen(true)}
+            className="cursor-pointer border border-[#B89B5E]/60 px-2 py-0.5 text-[10px] uppercase tracking-[0.14em] text-[#B89B5E] hover:border-[#B89B5E] hover:bg-[#B89B5E]/15 disabled:opacity-40"
+          >
+            Poster
+          </button>
+
+          <button
+            type="button"
             onClick={handleCopyShareLink}
             className="cursor-pointer border border-[#EDE6D6]/20 px-2 py-0.5 text-[10px] uppercase tracking-[0.14em] text-[#EDE6D6]/85 hover:border-[#B89B5E] hover:text-[#B89B5E]"
           >
@@ -554,6 +565,16 @@ export default function SkyViewer() {
             Skip
           </button>
         </div>
+      )}
+      {sky && posterOpen && (
+        <PosterModal
+          key={`${sky.time.utcIso}-${sky.observer.latitude}-${sky.observer.longitude}-${showStars}`}
+          open={posterOpen}
+          sky={sky}
+          caption={caption}
+          defaultShowStars={showStars}
+          onClose={() => setPosterOpen(false)}
+        />
       )}
     </div>
   );

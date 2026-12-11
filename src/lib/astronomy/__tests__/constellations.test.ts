@@ -4,6 +4,9 @@ import { eqjFromRaDegDec } from "../coordinates";
 import {
   angularDistanceDeg,
   clipSegmentAboveHorizon,
+  computeSegmentEndFadeBounds,
+  computeTrimmedPolylinePoints,
+  evaluateSegmentEndFade,
   extractEquatorialSegments,
   findNearestConstellation,
   greatCircleArcAngularDistanceDeg,
@@ -127,5 +130,50 @@ describe("Constellation great-circle picking & data", () => {
       4.5
     );
     expect(hit?.constellation.id).toBe("Cru");
+  });
+
+  it("renders every segment of Orion, Crux, and Ursa Major with non-zero visible length and end fade <= 20%", () => {
+    for (const id of ["Ori", "Cru", "UMa"]) {
+      const record = CONSTELLATIONS.find((c) => c.id === id)!;
+      const segs = extractEquatorialSegments(record.lines);
+      expect(segs.length).toBeGreaterThan(0);
+
+      for (const seg of segs) {
+        const segDeg = angularDistanceDeg(seg.a, seg.b);
+        expect(segDeg).toBeGreaterThan(0);
+
+        const { gapStartFrac, gapFullFrac } = computeSegmentEndFadeBounds(segDeg);
+        expect(gapFullFrac).toBeLessThanOrEqual(0.2);
+        expect(gapStartFrac).toBeLessThan(gapFullFrac);
+        expect(evaluateSegmentEndFade(0.5, segDeg)).toBe(1);
+
+        // Numerical integral of fade across segment must confirm significant visible span
+        const samples = 40;
+        let visibleSum = 0;
+        for (let i = 0; i <= samples; i++) {
+          const w = i === 0 || i === samples ? 0.5 : 1;
+          visibleSum += w * evaluateSegmentEndFade(i / samples, segDeg);
+        }
+        const visibleDeg = (visibleSum / samples) * segDeg;
+        expect(visibleDeg).toBeGreaterThan(0.5 * segDeg);
+
+        // Even at small pixel scales with a large requested trimPx, 2D trimmed length remains > 0
+        const rawPxLen = segDeg * 12;
+        const trimmed = computeTrimmedPolylinePoints(
+          [
+            { x: 0, y: 0 },
+            { x: rawPxLen, y: 0 },
+          ],
+          50
+        );
+        expect(trimmed).toHaveLength(2);
+        const drawnLen = Math.hypot(
+          trimmed[1].x - trimmed[0].x,
+          trimmed[1].y - trimmed[0].y
+        );
+        expect(drawnLen).toBeGreaterThanOrEqual(rawPxLen * 0.6 - 1e-6);
+        expect(drawnLen).toBeGreaterThan(0);
+      }
+    }
   });
 });

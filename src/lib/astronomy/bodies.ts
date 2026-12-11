@@ -24,15 +24,21 @@ const PLANET_BODIES: readonly {
   { name: "Neptune", body: Astronomy.Body.Neptune },
 ];
 
-export function describeMoonPhase(phaseDeg: number): string {
+export function describeMoonPhase(
+  phaseDeg: number,
+  illuminatedFraction?: number
+): string {
   const p = ((phaseDeg % 360) + 360) % 360;
-  if (p < 2.5 || p >= 357.5) return "New Moon";
+  const illum =
+    illuminatedFraction ?? (1 - Math.cos((p * Math.PI) / 180)) * 0.5;
+
+  if (illum < 0.01) return "New Moon";
+  if (illum > 0.99) return "Full Moon";
+  if (p >= 84 && p <= 96) return "First Quarter";
+  if (p >= 264 && p <= 276) return "Third Quarter";
   if (p < 84) return "Waxing Crescent";
-  if (p <= 96) return "First Quarter";
-  if (p < 177.5) return "Waxing Gibbous";
-  if (p <= 182.5) return "Full Moon";
+  if (p < 180) return "Waxing Gibbous";
   if (p < 264) return "Waning Gibbous";
-  if (p <= 276) return "Third Quarter";
   return "Waning Crescent";
 }
 
@@ -99,7 +105,7 @@ export function computeSolarSystemBodies(
     phaseDeg,
     illuminatedFraction: moonIllum.phase_fraction,
     phaseAngleDeg: moonIllum.phase_angle,
-    phaseName: describeMoonPhase(phaseDeg),
+    phaseName: describeMoonPhase(phaseDeg, moonIllum.phase_fraction),
   };
 
   const planets = PLANET_BODIES.map(({ name, body }) =>

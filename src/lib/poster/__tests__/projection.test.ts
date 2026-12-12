@@ -1,10 +1,21 @@
 import { describe, expect, it } from "vitest";
-import { horizontalToThree } from "@/lib/astronomy";
+import starsData from "@/data/stars.json";
+import {
+  applyRotationMatrix,
+  computeSkyState,
+  eqjFromRaDec,
+  horizontalToThree,
+  type ObserverLocation,
+  type StarRecord,
+} from "@/lib/astronomy";
 import {
   projectAltAzToStereographic,
   projectHorizontalToStereographic,
   stereographicToCanvasPx,
 } from "../projection";
+import { buildPosterFilename } from "../renderPoster";
+
+const STARS = starsData as StarRecord[];
 
 describe("Poster looking-up stereographic projection", () => {
   it("maps zenith to center and horizon to unit rim", () => {
@@ -28,23 +39,18 @@ describe("Poster looking-up stereographic projection", () => {
     const south = projectAltAzToStereographic(180, 0)!;
     const west = projectAltAzToStereographic(270, 0)!;
 
-    // North top (ny = -1)
     expect(north.nx).toBeCloseTo(0, 6);
     expect(north.ny).toBeCloseTo(-1, 6);
 
-    // East LEFT (nx = -1)
     expect(east.nx).toBeCloseTo(-1, 6);
     expect(east.ny).toBeCloseTo(0, 6);
 
-    // South bottom (ny = +1)
     expect(south.nx).toBeCloseTo(0, 6);
     expect(south.ny).toBeCloseTo(1, 6);
 
-    // West right (nx = +1)
     expect(west.nx).toBeCloseTo(1, 6);
     expect(west.ny).toBeCloseTo(0, 6);
 
-    // Confirm pixel coordinates on an A3 chart canvas match orientation
     const pxNorth = stereographicToCanvasPx(north, 1754, 2100, 1300);
     const pxEast = stereographicToCanvasPx(east, 1754, 2100, 1300);
     const pxSouth = stereographicToCanvasPx(south, 1754, 2100, 1300);
@@ -55,7 +61,6 @@ describe("Poster looking-up stereographic projection", () => {
   });
 
   it("matches Three.js horizontal-to-stereographic mapping and rejects below-horizon points", () => {
-    // Astronomy Horizontal frame: x=North, y=West, z=Zenith
     const eastHor = horizontalToThree({ x: 0, y: -1, z: 0 });
     const eastProj = projectHorizontalToStereographic(eastHor)!;
     expect(eastProj.nx).toBeCloseTo(-1, 6);
@@ -67,11 +72,62 @@ describe("Poster looking-up stereographic projection", () => {
       z: Math.SQRT1_2,
     });
     const swProj = projectHorizontalToStereographic(southWestHighHor)!;
-    // South (+ny) and West (+nx)
     expect(swProj.nx).toBeGreaterThan(0);
     expect(swProj.ny).toBeGreaterThan(0);
 
     expect(projectAltAzToStereographic(120, -5)).toBeNull();
     expect(projectHorizontalToStereographic({ x: 0, y: -0.2, z: -0.98 })).toBeNull();
+  });
+
+  it("matches expected chart positions for Delhi 2026-12-05 21:00 (Polaris, Capella, Betelgeuse, Saturn)", () => {
+    const delhi: ObserverLocation = {
+      name: "Delhi, India",
+      latitude: 28.65195,
+      longitude: 77.23149,
+      timezone: "Asia/Kolkata",
+    };
+    const sky = computeSkyState({ date: "2026-12-05", time: "21:00", place: delhi });
+
+    const projectStarByHip = (hip: number) => {
+      const s = STARS.find((item) => item.hip === hip)!;
+      const horThree = horizontalToThree(
+        applyRotationMatrix(sky.rotEqjHor, eqjFromRaDec(s.ra, s.dec))
+      );
+      return projectHorizontalToStereographic(horThree)!;
+    };
+
+    const polaris = projectStarByHip(11767);
+    const capella = projectStarByHip(24608);
+    const betelgeuse = projectStarByHip(27989);
+    const saturn = projectHorizontalToStereographic(
+      sky.planets.find((p) => p.name === "Saturn")!.three
+    )!;
+
+    console.log(
+      `\n[Delhi 2026-12-05 21:00 Chart Coords (horizon r=1, center 0,0, x right, y down)]` +
+        `\n  Polaris    = (${polaris.nx.toFixed(3)}, ${polaris.ny.toFixed(3)})` +
+        `\n  Capella    = (${capella.nx.toFixed(3)}, ${capella.ny.toFixed(3)})` +
+        `\n  Betelgeuse = (${betelgeuse.nx.toFixed(3)}, ${betelgeuse.ny.toFixed(3)})` +
+        `\n  Saturn     = (${saturn.nx.toFixed(3)}, ${saturn.ny.toFixed(3)})`
+    );
+
+    expect(polaris.nx).toBeCloseTo(0.0, 1);
+    expect(polaris.ny).toBeCloseTo(-0.59, 1);
+
+    expect(capella.nx).toBeCloseTo(-0.34, 1);
+    expect(capella.ny).toBeCloseTo(-0.26, 1);
+
+    expect(betelgeuse.nx).toBeCloseTo(-0.63, 1);
+    expect(betelgeuse.ny).toBeCloseTo(0.06, 1);
+
+    expect(saturn.nx).toBeCloseTo(0.15, 1);
+    expect(saturn.ny).toBeCloseTo(0.24, 1);
+  });
+
+  it("formats poster PNG filenames using letters, digits, spaces, and hyphens only", () => {
+    const fn = buildPosterFilename("São Paulo, Brazil / SP", "2026-12-05", "ink");
+    expect(fn.endsWith(".png")).toBe(true);
+    const stem = fn.slice(0, -4);
+    expect(/^[a-zA-Z0-9 -]+$/.test(stem)).toBe(true);
   });
 });

@@ -26,6 +26,8 @@ import {
 
 export const POSTER_WIDTH = 3508; // A3 width at 300 dpi
 export const POSTER_HEIGHT = 4961; // A3 height at 300 dpi
+export const FALLBACK_POSTER_WIDTH = 2480; // A4/300dpi-scale fallback for canvas limits
+export const FALLBACK_POSTER_HEIGHT = 3508;
 
 export type PosterTheme = "ink" | "ivory";
 
@@ -59,6 +61,27 @@ interface ThemePalette {
   planetColor: string;
   moonSunlit: string;
   moonDark: string;
+}
+
+export function sanitizePosterFilenameStem(raw: string): string {
+  const cleaned = raw
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-zA-Z0-9 -]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return cleaned || "sky-on-your-day";
+}
+
+export function buildPosterFilename(
+  placeName: string,
+  localDate: string,
+  theme: PosterTheme
+): string {
+  const stem = sanitizePosterFilenameStem(
+    `sky-on-your-day ${placeName} ${localDate} ${theme}`
+  );
+  return `${stem}.png`;
 }
 
 function getThemePalette(theme: PosterTheme): ThemePalette {
@@ -157,24 +180,20 @@ function drawMoonIcon(
   // Rotate so local +X points directly toward the Sun in chart projection space
   ctx.rotate(sunlitAngleRad);
 
-  // Subtle dark unlit outline
   ctx.beginPath();
   ctx.arc(0, 0, radius, 0, Math.PI * 2);
   ctx.fillStyle = palette.moonDark;
   ctx.fill();
 
-  // Sunlit limb faces +X (-PI/2 .. +PI/2); terminator curves with cos(phase)
   const lit = Math.max(0, Math.min(1, illumFraction));
   if (lit > 0.01) {
-    const k = Math.cos(lit * Math.PI); // +1 near new, 0 at quarter, -1 near full
+    const k = Math.cos(lit * Math.PI);
     const rx = Math.abs(k) * radius;
     ctx.beginPath();
     ctx.arc(0, 0, radius, -Math.PI / 2, Math.PI / 2, false);
     if (lit < 0.5) {
-      // Crescent: terminator curves inside the sunlit hemisphere
       ctx.ellipse(0, 0, rx, radius, 0, Math.PI / 2, -Math.PI / 2, true);
     } else {
-      // Gibbous: terminator bulges into the dark hemisphere
       ctx.ellipse(0, 0, rx, radius, 0, Math.PI / 2, -Math.PI / 2, false);
     }
     ctx.closePath();
@@ -186,25 +205,81 @@ function drawMoonIcon(
   ctx.restore();
 }
 
-function wrapLines(
+function wrapLinesHardBreak(
   ctx: CanvasRenderingContext2D,
   text: string,
   maxWidth: number
 ): string[] {
-  const words = text.trim().split(/\s+/);
+  const words = text.trim().split(/\s+/).filter(Boolean);
   const lines: string[] = [];
   let current = "";
+
+  const pushToken = (token: string) => {
+    if (ctx.measureText(token).width <= maxWidth) {
+      lines.push(token);
+      return;
+    }
+    // Character-level wrap for ultra-long continuous tokens so text never overflows
+    let chunk = "";
+    for (const ch of token) {
+      const next = chunk + ch;
+      if (ctx.measureText(next).width <= maxWidth || !chunk) {
+        chunk = next;
+      } else {
+        lines.push(chunk);
+        chunk = ch;
+      }
+    }
+    if (chunk) lines.push(chunk);
+  };
+
   for (const word of words) {
     const candidate = current ? `${current} ${word}` : word;
-    if (ctx.measureText(candidate).width <= maxWidth || !current) {
+    if (ctx.measureText(candidate).width <= maxWidth) {
       current = candidate;
     } else {
-      lines.push(current);
-      current = word;
+      if (current) {
+        lines.push(current);
+        current = "";
+      }
+      if (ctx.measureText(word).width <= maxWidth) {
+        current = word;
+      } else {
+        pushToken(word);
+      }
     }
   }
   if (current) lines.push(current);
   return lines;
+}
+
+function fitWrappedTextBlock(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  maxWidth: number,
+  maxHeight: number,
+  fontSizes: number[],
+  fontFamily: string,
+  fontStyle = "normal"
+): { fontSize: number; lines: string[]; lineHeight: number } {
+  for (const size of fontSizes) {
+    ctx.font = `${fontStyle} 400 ${Math.round(size)}px ${fontFamily}`;
+    const lines = wrapLinesHardBreak(ctx, text, maxWidth);
+    const lineHeight = size * 1.18;
+    const totalHeight = lines.length * lineHeight;
+    const widest = lines.reduce(
+      (max, l) => Math.max(max, ctx.measureText(l).width),
+      0
+    );
+    if (totalHeight <= maxHeight && widest <= maxWidth) {
+      return { fontSize: size, lines, lineHeight };
+    }
+  }
+
+  const smallest = fontSizes[fontSizes.length - 1];
+  ctx.font = `${fontStyle} 400 ${Math.round(smallest)}px ${fontFamily}`;
+  const lines = wrapLinesHardBreak(ctx, text, maxWidth);
+  return { fontSize: smallest, lines, lineHeight: smallest * 1.15 };
 }
 
 export async function renderPosterToCanvas({
@@ -232,7 +307,7 @@ export async function renderPosterToCanvas({
   const palette = getThemePalette(theme);
   const fonts = resolveCanvasFontFamilies();
 
-  // 1. Background & outer plate frame
+  // 1. Background & outer plate frames
   ctx.fillStyle = palette.bg;
   ctx.fillRect(0, 0, width, height);
 
@@ -246,7 +321,6 @@ export async function renderPosterToCanvas({
     height - frameInset * 2
   );
 
-  // Inner corner registration ticks
   const innerInset = 164 * s;
   ctx.strokeStyle = palette.gridStroke;
   ctx.lineWidth = Math.max(0.75, 1.25 * s);
@@ -257,45 +331,34 @@ export async function renderPosterToCanvas({
     height - innerInset * 2
   );
 
-  // 2. Chart geometry constants (center slightly above vertical midpoint)
+  // 2. Chart geometry (leaving generous bottom plaque for inscription + metadata)
   const cx = width * 0.5;
-  const cy = 2070 * s;
-  const radius = 1270 * s;
+  const cy = 1940 * s;
+  const radius = 1280 * s;
 
-  // 3. Top editorial header (Inscription / Headline)
+  // 3. Top editorial header above chart
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   ctx.fillStyle = palette.accentText;
   ctx.font = `500 ${Math.round(30 * s)}px ${fonts.mono}`;
   ctx.fillText(
-    "THE SKY ON YOUR DAY  ·  OBSERVATORY CHART",
+    "THE SKY ON YOUR DAY  ·  CELESTIAL PLANISPHERE",
     cx,
-    275 * s
+    258 * s
   );
 
   ctx.strokeStyle = palette.hairlineBrass;
   ctx.lineWidth = Math.max(0.8, 1.5 * s);
   ctx.beginPath();
-  ctx.moveTo(cx - 420 * s, 322 * s);
-  ctx.lineTo(cx + 420 * s, 322 * s);
+  ctx.moveTo(cx - 420 * s, 304 * s);
+  ctx.lineTo(cx + 420 * s, 304 * s);
   ctx.stroke();
 
-  const headerTitle = caption.trim()
-    ? `“${caption.trim()}”`
-    : sky.observer.name;
   ctx.fillStyle = palette.primaryText;
-  const headerFontSize = caption.trim().length > 42 ? 84 * s : 108 * s;
-  ctx.font = `${caption.trim() ? "italic " : ""}400 ${Math.round(
-    headerFontSize
-  )}px ${fonts.serif}`;
-  const titleLines = wrapLines(ctx, headerTitle, 2700 * s).slice(0, 2);
-  const lineGap = headerFontSize * 1.08;
-  const titleStartY = titleLines.length > 1 ? 415 * s : 445 * s;
-  titleLines.forEach((line, idx) => {
-    ctx.fillText(line, cx, titleStartY + idx * lineGap);
-  });
+  ctx.font = `400 ${Math.round(82 * s)}px ${fonts.serif}`;
+  ctx.fillText("Observatory Sky Atlas", cx, 376 * s);
 
-  // 4. Stereographic Sky Disc Interior
+  // 4. Stereographic Sky Disc Interior (North top, East LEFT, South bottom, West right)
   ctx.save();
   ctx.beginPath();
   ctx.arc(cx, cy, radius, 0, Math.PI * 2);
@@ -329,7 +392,6 @@ export async function renderPosterToCanvas({
   ctx.stroke();
   ctx.restore();
 
-  // Zenith crosshair
   const zCross = 16 * s;
   ctx.strokeStyle = palette.hairlineBrass;
   ctx.lineWidth = Math.max(0.8, 1.5 * s);
@@ -341,11 +403,11 @@ export async function renderPosterToCanvas({
   ctx.stroke();
 
   if (showStars) {
-    // 5. Constellation lines (same luminous atlas style scaled cleanly for 300 dpi A3)
+    // 5. Constellation lines in thin translucent style scaled cleanly to target DPI
     const trimPx = 11 * s;
-    const lineCoreWidth = Math.max(0.85, 1.6 * s);
-    const lineGlowWidth = Math.max(2.0, 5.0 * s);
-    const nodeDotRadius = Math.max(1.2, 2.3 * s);
+    const lineCoreWidth = Math.max(0.85, 1.55 * s);
+    const lineGlowWidth = Math.max(2.0, 4.8 * s);
+    const nodeDotRadius = Math.max(1.2, 2.2 * s);
     const nodeSeen: Vec3[] = [];
 
     const projPolylines: Array<Array<{ x: number; y: number }>> = [];
@@ -377,21 +439,18 @@ export async function renderPosterToCanvas({
     ctx.lineCap = "round";
     ctx.lineJoin = "round";
 
-    // Faint wider glow pass
     ctx.strokeStyle = palette.constellationGlow;
     ctx.lineWidth = lineGlowWidth;
     for (const poly of projPolylines) {
       drawTrimmedSegment(ctx, poly, trimPx);
     }
 
-    // Crisp core pass (ivory ~45% on Ink, ink ~40% on Ivory)
     ctx.strokeStyle = palette.constellationCore;
     ctx.lineWidth = lineCoreWidth;
     for (const poly of projPolylines) {
       drawTrimmedSegment(ctx, poly, trimPx);
     }
 
-    // Tiny soft dots at constellation star nodes
     ctx.fillStyle = palette.constellationNode;
     for (const u of nodeSeen) {
       const st = projectHorizontalToStereographic(u);
@@ -402,7 +461,7 @@ export async function renderPosterToCanvas({
       ctx.fill();
     }
 
-    // 6. Stars (HYG mag <= 6.5)
+    // 6. Stars (HYG mag <= 6.5) sized by magnitude with B-V tint on both themes
     for (let i = 0; i < STARS.length; i++) {
       const star = STARS[i];
       const eqj = eqjFromRaDec(star.ra, star.dec);
@@ -415,9 +474,9 @@ export async function renderPosterToCanvas({
         0.75 * s,
         Math.min(7.8 * s, 5.2 * Math.pow(10, -0.175 * (star.mag + 0.35)) * s)
       );
+      const [cr, cg, cb] = bvToRgb(star.ci);
 
       if (theme === "ink") {
-        const [cr, cg, cb] = bvToRgb(star.ci);
         const mixIvory = (ch: number, iv: number) =>
           Math.round((ch * 0.48 + iv * 0.52) * 255);
         const rCol = mixIvory(cr, 0.93);
@@ -454,11 +513,17 @@ export async function renderPosterToCanvas({
         ctx.arc(px.x, px.y, starR, 0, Math.PI * 2);
         ctx.fill();
       } else {
+        // Engraved deep-ink B-V tint (cool slate-navy for hot stars, warm sepia for cool stars)
+        const mixDarkInk = (ch: number) =>
+          Math.round((ch * 0.24 + 0.03) * 255);
+        const rCol = mixDarkInk(cr);
+        const gCol = mixDarkInk(cg);
+        const bCol = mixDarkInk(cb);
         const alpha = Math.max(
-          0.38,
+          0.4,
           Math.min(0.96, 0.92 * Math.pow(10, -0.105 * Math.max(0, star.mag)))
         );
-        ctx.fillStyle = `rgba(7, 8, 12, ${alpha.toFixed(3)})`;
+        ctx.fillStyle = `rgba(${rCol}, ${gCol}, ${bCol}, ${alpha.toFixed(3)})`;
         ctx.beginPath();
         ctx.arc(px.x, px.y, starR, 0, Math.PI * 2);
         ctx.fill();
@@ -478,14 +543,16 @@ export async function renderPosterToCanvas({
   const bodyLabelFont = `500 ${Math.round(22 * s)}px ${fonts.mono}`;
   for (const planet of sky.planets) {
     if (!planet.aboveHorizon) continue;
-    // Skip Uranus/Neptune if not showing stars or faint in twilight
     if (!showStars || planet.magnitude > 5.5) continue;
 
     const st = projectHorizontalToStereographic(planet.three);
     if (!st || st.r > 0.995) continue;
     const px = stereographicToCanvasPx(st, cx, cy, radius);
 
-    const pRadius = Math.max(3.4 * s, (7.6 - Math.min(4.5, planet.magnitude)) * 1.15 * s);
+    const pRadius = Math.max(
+      3.4 * s,
+      (7.6 - Math.min(4.5, planet.magnitude)) * 1.15 * s
+    );
     ctx.strokeStyle = palette.accentText;
     ctx.lineWidth = Math.max(0.8, 1.6 * s);
     ctx.beginPath();
@@ -504,7 +571,7 @@ export async function renderPosterToCanvas({
     ctx.fillText(planet.name.toUpperCase(), px.x + pRadius + 10 * s, px.y);
   }
 
-  // 8. Moon (true illuminated orientation toward Sun projection)
+  // 8. Moon (true illuminated orientation toward Sun)
   let moonCanvasPos: { x: number; y: number } | null = null;
   if (sky.moon.aboveHorizon) {
     const st = projectHorizontalToStereographic(sky.moon.three);
@@ -512,11 +579,11 @@ export async function renderPosterToCanvas({
       const px = stereographicToCanvasPx(st, cx, cy, radius);
       moonCanvasPos = px;
 
-      // Great-circle tangent at Moon pointing toward Sun -> conformal sunlit angle on chart
       const mx = sky.moon.three.x;
       const my = sky.moon.three.y;
       const mz = sky.moon.three.z;
-      const dotMS = mx * sky.sun.three.x + my * sky.sun.three.y + mz * sky.sun.three.z;
+      const dotMS =
+        mx * sky.sun.three.x + my * sky.sun.three.y + mz * sky.sun.three.z;
       let tx = sky.sun.three.x - dotMS * mx;
       let ty = sky.sun.three.y - dotMS * my;
       let tz = sky.sun.three.z - dotMS * mz;
@@ -568,7 +635,7 @@ export async function renderPosterToCanvas({
     }
   }
 
-  // Sun marker if above horizon (e.g. daytime forced view)
+  // Sun marker if above horizon (daytime charts)
   if (sky.sun.aboveHorizon) {
     const st = projectHorizontalToStereographic(sky.sun.three);
     if (st && st.r <= 0.995) {
@@ -628,7 +695,8 @@ export async function renderPosterToCanvas({
           ? 14 * s
           : 8 * s;
 
-    ctx.strokeStyle = isMajor || isInter ? palette.accentText : palette.hairlineBrass;
+    ctx.strokeStyle =
+      isMajor || isInter ? palette.accentText : palette.hairlineBrass;
     ctx.lineWidth = isMajor ? Math.max(1, 2.4 * s) : Math.max(0.6, 1.2 * s);
     ctx.beginPath();
     ctx.moveTo(cx + ux * radius, cy + uy * radius);
@@ -636,7 +704,6 @@ export async function renderPosterToCanvas({
     ctx.stroke();
   }
 
-  // Cardinal and intercardinal bearings (N top, E LEFT, S bottom, W right)
   const bearings: Array<{ label: string; deg: number; major: boolean }> = [
     { label: "N", deg: 0, major: true },
     { label: "NE", deg: 45, major: false },
@@ -662,33 +729,76 @@ export async function renderPosterToCanvas({
     ctx.fillText(b.label, cx + ux * labelR, cy + uy * labelR);
   }
 
-  // 10. Bottom editorial metadata plaque
-  const plaqueTop = 3650 * s;
+  // 10. Below the chart: Inscription (wrapped/shrunk so it never overflows), Place, Date & Time, Coordinates
   const plaqueLeft = 310 * s;
   const plaqueRight = width - 310 * s;
+  const plaqueWidth = plaqueRight - plaqueLeft;
+  const trimmedCaption = caption.trim();
 
+  let cursorY = 3510 * s;
+
+  if (trimmedCaption) {
+    const fittedCaption = fitWrappedTextBlock(
+      ctx,
+      `“${trimmedCaption}”`,
+      plaqueWidth,
+      460 * s,
+      [96 * s, 80 * s, 66 * s, 54 * s, 44 * s, 36 * s, 28 * s],
+      fonts.serif,
+      "italic"
+    );
+
+    ctx.textAlign = "center";
+    ctx.textBaseline = "top";
+    ctx.fillStyle = palette.primaryText;
+    ctx.font = `italic 400 ${Math.round(fittedCaption.fontSize)}px ${fonts.serif}`;
+    fittedCaption.lines.forEach((line, idx) => {
+      ctx.fillText(line, cx, cursorY + idx * fittedCaption.lineHeight);
+    });
+    cursorY += fittedCaption.lines.length * fittedCaption.lineHeight + 56 * s;
+  } else {
+    cursorY = 3650 * s;
+  }
+
+  // Thin horizontal dividing rule above Place / Date / Time / Coordinates block
   ctx.strokeStyle = palette.hairlineBrass;
   ctx.lineWidth = Math.max(0.8, 1.8 * s);
   ctx.beginPath();
-  ctx.moveTo(plaqueLeft, plaqueTop);
-  ctx.lineTo(plaqueRight, plaqueTop);
+  ctx.moveTo(plaqueLeft, cursorY);
+  ctx.lineTo(plaqueRight, cursorY);
   ctx.stroke();
 
-  // Left block: Place, Date, Time, Coordinates, LST/UTC
+  const metaTop = cursorY + 54 * s;
+  const leftColMaxW = plaqueWidth * 0.56;
+
+  // Left block: Place (auto-wrapped/shrunk cleanly), Local Date & Time, Coordinates, LST/UTC
+  const fittedPlace = fitWrappedTextBlock(
+    ctx,
+    sky.observer.name,
+    leftColMaxW,
+    185 * s,
+    [76 * s, 64 * s, 54 * s, 44 * s],
+    fonts.serif,
+    "normal"
+  );
   ctx.textAlign = "left";
   ctx.textBaseline = "top";
   ctx.fillStyle = palette.primaryText;
-  const placeFontSize = sky.observer.name.length > 34 ? 66 * s : 80 * s;
-  ctx.font = `400 ${Math.round(placeFontSize)}px ${fonts.serif}`;
-  ctx.fillText(sky.observer.name, plaqueLeft, plaqueTop + 62 * s);
+  ctx.font = `400 ${Math.round(fittedPlace.fontSize)}px ${fonts.serif}`;
+  fittedPlace.lines.forEach((line, idx) => {
+    ctx.fillText(line, plaqueLeft, metaTop + idx * fittedPlace.lineHeight);
+  });
+
+  const afterPlaceY =
+    metaTop + fittedPlace.lines.length * fittedPlace.lineHeight + 28 * s;
 
   const formattedDate = formatDisplayDate(sky.time.localDate).toUpperCase();
   ctx.fillStyle = palette.accentText;
-  ctx.font = `500 ${Math.round(36 * s)}px ${fonts.mono}`;
+  ctx.font = `500 ${Math.round(34 * s)}px ${fonts.mono}`;
   ctx.fillText(
     `${formattedDate}  ·  ${sky.time.localTime} (${sky.observer.timezone})`,
     plaqueLeft,
-    plaqueTop + 178 * s
+    afterPlaceY
   );
 
   const latStr = `${Math.abs(sky.observer.latitude).toFixed(3)}° ${
@@ -698,61 +808,61 @@ export async function renderPosterToCanvas({
     sky.observer.longitude >= 0 ? "E" : "W"
   }`;
   ctx.fillStyle = palette.mutedText;
-  ctx.font = `400 ${Math.round(30 * s)}px ${fonts.mono}`;
+  ctx.font = `400 ${Math.round(28 * s)}px ${fonts.mono}`;
   ctx.fillText(
     `${latStr}  ·  ${lonStr}  ·  LST ${formatSiderealHours(
       sky.localSiderealTimeHours
     ).toUpperCase()}`,
     plaqueLeft,
-    plaqueTop + 246 * s
+    afterPlaceY + 60 * s
   );
   ctx.fillText(
     `${sky.time.utcIso.slice(0, 16).replace("T", " ")} UTC`,
     plaqueLeft,
-    plaqueTop + 298 * s
+    afterPlaceY + 108 * s
   );
 
-  // Right block: Moon phase, Sun regime, and atlas projection note
+  // Right block: Moon phase, Sun altitude & Twilight/Daylight regime, Projection note
   const twilight = getTwilightStateInfo(sky.sun.altitudeDeg);
   const moonPct = Math.round(sky.moon.illuminatedFraction * 100);
   const sunSign = sky.sun.altitudeDeg >= 0 ? "+" : "";
 
   ctx.textAlign = "right";
   ctx.fillStyle = palette.primaryText;
-  ctx.font = `400 ${Math.round(30 * s)}px ${fonts.mono}`;
+  ctx.font = `400 ${Math.round(28 * s)}px ${fonts.mono}`;
   ctx.fillText(
     `MOON · ${sky.moon.phaseName.toUpperCase()} ${moonPct}%`,
     plaqueRight,
-    plaqueTop + 178 * s
+    afterPlaceY
   );
 
   ctx.fillStyle = palette.accentText;
   ctx.fillText(
     `SUN ${sunSign}${sky.sun.altitudeDeg.toFixed(1)}° · ${twilight.label.toUpperCase()}`,
     plaqueRight,
-    plaqueTop + 234 * s
+    afterPlaceY + 56 * s
   );
 
   ctx.fillStyle = palette.mutedText;
-  ctx.font = `400 ${Math.round(24 * s)}px ${fonts.mono}`;
+  ctx.font = `400 ${Math.round(23 * s)}px ${fonts.mono}`;
   ctx.fillText(
-    "STEREOGRAPHIC PROJECTION · ZENITH CENTERED",
+    "STEREOGRAPHIC · ZENITH CENTERED",
     plaqueRight,
-    plaqueTop + 298 * s
+    afterPlaceY + 108 * s
   );
 
-  // Bottom closing hairline & subtle archival footer
-  const footerY = height - 245 * s;
+  // Bottom closing hairline & archival footer
+  const footerY = height - 235 * s;
   ctx.strokeStyle = palette.gridStroke;
   ctx.lineWidth = Math.max(0.8, 1.2 * s);
   ctx.beginPath();
-  ctx.moveTo(plaqueLeft, footerY - 36 * s);
-  ctx.lineTo(plaqueRight, footerY - 36 * s);
+  ctx.moveTo(plaqueLeft, footerY - 34 * s);
+  ctx.lineTo(plaqueRight, footerY - 34 * s);
   ctx.stroke();
 
   ctx.textAlign = "left";
   ctx.fillStyle = palette.mutedText;
-  ctx.font = `400 ${Math.round(22 * s)}px ${fonts.mono}`;
+  ctx.font = `400 ${Math.round(21 * s)}px ${fonts.mono}`;
   ctx.fillText(
     "N TOP · E LEFT · S BOTTOM · W RIGHT (LOOKING UP)",
     plaqueLeft,

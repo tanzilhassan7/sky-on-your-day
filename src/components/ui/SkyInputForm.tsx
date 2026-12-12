@@ -510,7 +510,7 @@ export default function SkyInputForm({
           <input
             id="sky-caption"
             type="text"
-            maxLength={80}
+            maxLength={240}
             value={draftCaption}
             onChange={(e) => setDraftCaption(e.target.value)}
             placeholder="e.g. A winter evening"

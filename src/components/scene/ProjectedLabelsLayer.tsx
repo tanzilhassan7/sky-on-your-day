@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import { useFrame, useThree } from "@react-three/fiber";
-import starsData from "@/data/stars.json";
+import starsData from "@/data/bright-stars.json";
 import {
   applyRotationMatrix,
   eqjFromRaDec,

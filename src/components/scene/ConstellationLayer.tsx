@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { useFrame, useThree } from "@react-three/fiber";
 import constellationsData from "@/data/constellations.json";
-import starsData from "@/data/stars.json";
+import brightStarsData from "@/data/bright-stars.json";
 import {
   angularDistanceDeg,
   applyRotationMatrix,
@@ -12,6 +12,7 @@ import {
   findNearestConstellation,
   getConstellationPickThresholdDeg,
   horizontalToThree,
+  loadDeepStars,
   prepareConstellationsForHorizon,
   sampleGreatCircleArc,
   type ConstellationRecord,
@@ -21,12 +22,10 @@ import {
 } from "@/lib/astronomy";
 
 const CONSTELLATIONS = constellationsData as ConstellationRecord[];
-const CATALOG_STARS = (starsData as StarRecord[])
-  .filter((s) => s.mag <= 5.8)
-  .map((s) => ({
-    eqj: eqjFromRaDec(s.ra, s.dec),
-    mag: s.mag,
-  }));
+const INITIAL_CATALOG_STARS = (brightStarsData as StarRecord[]).map((s) => ({
+  eqj: eqjFromRaDec(s.ra, s.dec),
+  mag: s.mag,
+}));
 const CONSTELLATION_RADIUS = 212;
 const DRAW_DURATION_SEC = 0.9;
 const FADE_OUT_DURATION_SEC = 0.42;
@@ -374,6 +373,30 @@ export default function ConstellationLayer({
   const [renderedConstellation, setRenderedConstellation] =
     useState<PreparedConstellation | null>(null);
 
+  const [catalogStars, setCatalogStars] = useState(INITIAL_CATALOG_STARS);
+
+  useEffect(() => {
+    let cancelled = false;
+    loadDeepStars()
+      .then((stars) => {
+        if (cancelled) return;
+        const filtered: Array<{ eqj: Vec3; mag: number }> = [];
+        for (let i = 0; i < stars.length; i++) {
+          const [ra, dec, mag] = stars[i];
+          if (mag <= 5.8) {
+            filtered.push({ eqj: eqjFromRaDec(ra, dec), mag });
+          }
+        }
+        setCatalogStars(filtered);
+      })
+      .catch(() => {
+        // Keep bright stars fallback
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   const prepared = useMemo(
     () => prepareConstellationsForHorizon(CONSTELLATIONS, rotEqjHor),
     [rotEqjHor]
@@ -381,11 +404,11 @@ export default function ConstellationLayer({
 
   const horStars = useMemo(
     () =>
-      CATALOG_STARS.map((s) => ({
+      catalogStars.map((s) => ({
         three: horizontalToThree(applyRotationMatrix(rotEqjHor, s.eqj)),
         mag: s.mag,
       })),
-    [rotEqjHor]
+    [catalogStars, rotEqjHor]
   );
 
   const geometries = useMemo(
@@ -450,7 +473,7 @@ export default function ConstellationLayer({
       glowMatRef.current.uniforms.uResolution.value.set(size.width, size.height);
     }
     if (nodeMatRef.current) {
-      nodeMatRef.current.uniforms.uPixelRatio.value = gl.getPixelRatio();
+      nodeMatRef.current.uniforms.uPixelRatio.value = Math.min(gl.getPixelRatio(), 2);
     }
   }, [gl, size.width, size.height]);
 

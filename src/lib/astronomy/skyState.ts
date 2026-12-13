@@ -1,5 +1,4 @@
 import * as Astronomy from "astronomy-engine";
-import starsData from "@/data/stars.json";
 import { computeSolarSystemBodies } from "./bodies";
 import {
   applyRotationMatrix,
@@ -17,17 +16,15 @@ import type {
   StarRecord,
 } from "./types";
 
-const STARS = starsData as StarRecord[];
 const POLARIS_HIP = 11767;
-const POLARIS_STAR: StarRecord =
-  STARS.find((s) => s.hip === POLARIS_HIP) ?? {
-    ra: 2.52975,
-    dec: 89.264109,
-    mag: 1.97,
-    ci: 0.636,
-    proper: "Polaris",
-    hip: POLARIS_HIP,
-  };
+const POLARIS_STAR: StarRecord = {
+  ra: 2.52975,
+  dec: 89.264109,
+  mag: 1.97,
+  ci: 0.636,
+  proper: "Polaris",
+  hip: POLARIS_HIP,
+};
 
 export interface ComputeSkyInput {
   date: string; // YYYY-MM-DD

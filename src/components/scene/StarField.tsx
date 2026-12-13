@@ -1,20 +1,23 @@
 "use client";
 
-import { useLayoutEffect, useMemo, useRef } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { useFrame, useThree } from "@react-three/fiber";
-import starsDeepData from "@/data/stars-deep.json";
+import brightStarsData from "@/data/bright-stars.json";
 import {
   bvToRgb,
   eqjFromRaDec,
   eqjToThreeMatrixElements,
+  loadDeepStars,
+  type DeepStarTuple,
+  type StarRecord,
 } from "@/lib/astronomy";
 import { computeSkyTwilightParams } from "./twilight";
 import type { SkyTransitionState } from "./transitionTypes";
 
-// [raHours, decDeg, mag, ci] for all HYG stars with mag <= 8.0
-type DeepStarTuple = [number, number, number, number | null];
-const DEEP_STARS = starsDeepData as DeepStarTuple[];
+const FRAME0_STARS: DeepStarTuple[] = (brightStarsData as StarRecord[]).map(
+  (s) => [s.ra, s.dec, s.mag, s.ci]
+);
 const SKY_RADIUS = 220;
 
 const VERTEX_SHADER = /* glsl */ `
@@ -131,16 +134,33 @@ export default function StarField({
   const spinQuat = useRef(new THREE.Quaternion());
   const spinMatrix = useRef(new THREE.Matrix4());
   const { gl } = useThree();
+  const [starTuples, setStarTuples] = useState<DeepStarTuple[]>(FRAME0_STARS);
+
+  useEffect(() => {
+    let cancelled = false;
+    loadDeepStars()
+      .then((stars) => {
+        if (!cancelled) {
+          setStarTuples(stars);
+        }
+      })
+      .catch(() => {
+        // Keep bright-star fallback if network fails
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const geometry = useMemo(() => {
-    const count = DEEP_STARS.length;
+    const count = starTuples.length;
     const positions = new Float32Array(count * 3);
     const colors = new Float32Array(count * 3);
     const mags = new Float32Array(count);
     const seeds = new Float32Array(count);
 
     for (let i = 0; i < count; i++) {
-      const [ra, dec, mag, ci] = DEEP_STARS[i];
+      const [ra, dec, mag, ci] = starTuples[i];
       const u = eqjFromRaDec(ra, dec);
       positions[i * 3] = u.x * SKY_RADIUS;
       positions[i * 3 + 1] = u.y * SKY_RADIUS;
@@ -163,7 +183,13 @@ export default function StarField({
     geo.setAttribute("aSeed", new THREE.BufferAttribute(seeds, 1));
     geo.computeBoundingSphere();
     return geo;
-  }, []);
+  }, [starTuples]);
+
+  useEffect(() => {
+    return () => {
+      geometry.dispose();
+    };
+  }, [geometry]);
 
   const uniforms = useMemo(
     () => ({
@@ -180,7 +206,7 @@ export default function StarField({
   useLayoutEffect(() => {
     const mat = materialRef.current;
     if (!mat) return;
-    mat.uniforms.uPixelRatio.value = gl.getPixelRatio();
+    mat.uniforms.uPixelRatio.value = Math.min(gl.getPixelRatio(), 2);
     mat.uniforms.uTwinkleStrength.value = reducedMotion ? 0.0 : 1.0;
     mat.uniforms.uFovScale.value = Math.max(0.85, Math.min(1.35, 74 / fovDeg));
   }, [gl, reducedMotion, fovDeg]);

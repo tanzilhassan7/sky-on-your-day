@@ -8,7 +8,7 @@ import { computeSkyTwilightParams } from "./twilight";
 import type { SkyTransitionState } from "./transitionTypes";
 
 const MW_RADIUS = 216;
-const NASA_MW_TEXTURE_URL = "/textures/milkyway-2020-4k.webp";
+const NASA_MW_TEXTURE_URL = "/textures/milkyway-2020-2k.webp";
 
 const MW_VERTEX_SHADER = /* glsl */ `
   varying vec3 vLocalDir;

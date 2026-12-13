@@ -1,4 +1,7 @@
+import fs from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { decodeDeepStarsBinary } from "../deepStars";
 import * as Astronomy from "astronomy-engine";
 import * as THREE from "three";
 import {
@@ -215,6 +218,23 @@ describe("Generated HYG & d3-celestial datasets", () => {
     expect(starsDeep.length).toBeGreaterThan(40000);
     expect(starsDeep.every(([, , mag]) => mag <= 8.0 && mag > -2.0)).toBe(true);
     expect(starsDeep.every(([ra, dec]) => ra >= 0 && ra < 24 && dec >= -90 && dec <= 90)).toBe(true);
+
+    // Packed public/data/stars-deep.bin must match stars-deep.json within 1e-5 precision
+    const binPath = path.resolve(process.cwd(), "public/data/stars-deep.bin");
+    const rawBin = fs.readFileSync(binPath);
+    const ab = rawBin.buffer.slice(rawBin.byteOffset, rawBin.byteOffset + rawBin.byteLength);
+    const decoded = decodeDeepStarsBinary(ab);
+    expect(decoded.length).toBe(starsDeep.length);
+    for (let i = 0; i < decoded.length; i++) {
+      expect(decoded[i][0]).toBeCloseTo(starsDeep[i][0], 5);
+      expect(decoded[i][1]).toBeCloseTo(starsDeep[i][1], 5);
+      expect(decoded[i][2]).toBeCloseTo(starsDeep[i][2], 2);
+      if (starsDeep[i][3] === null) {
+        expect(decoded[i][3]).toBeNull();
+      } else {
+        expect(decoded[i][3]).toBeCloseTo(starsDeep[i][3]!, 2);
+      }
+    }
   });
 
   it("stores constellation and Milky Way longitudes in [0, 360]", () => {

@@ -280,7 +280,7 @@ export default function SkyInputForm({
   return (
     <div
       ref={containerRef}
-      className="pointer-events-auto w-full border border-[#B89B5E]/40 bg-[#07080C]/94 p-4 text-[#EDE6D6] sm:w-[352px] sm:p-5"
+      className="pointer-events-auto max-h-[calc(100dvh-84px)] w-full overflow-y-auto overscroll-contain border border-[#B89B5E]/40 bg-[#07080C]/94 p-4 text-[#EDE6D6] sm:max-h-[calc(100dvh-32px)] sm:w-[352px] sm:p-5"
     >
       <div className="flex items-start justify-between gap-3 border-b border-[#B89B5E]/30 pb-3">
         <div>
@@ -324,7 +324,7 @@ export default function SkyInputForm({
                   setDraftDay(e.target.value.replace(/[^\d]/g, ""));
                   setFormError(null);
                 }}
-                className="w-full border border-[#EDE6D6]/25 bg-[#0E1424] px-2.5 py-1.5 text-center font-mono text-xs text-[#EDE6D6] focus:border-[#B89B5E] focus:outline-none"
+                className="w-full border border-[#EDE6D6]/25 bg-[#0E1424] px-2.5 py-1.5 text-center font-mono text-base text-[#EDE6D6] focus:border-[#B89B5E] focus:outline-none sm:text-xs"
                 required
               />
             </div>
@@ -341,7 +341,7 @@ export default function SkyInputForm({
                   setDraftMonth(Number(e.target.value));
                   setFormError(null);
                 }}
-                className="w-full border border-[#EDE6D6]/25 bg-[#0E1424] px-2.5 py-1.5 font-mono text-xs text-[#EDE6D6] focus:border-[#B89B5E] focus:outline-none"
+                className="w-full border border-[#EDE6D6]/25 bg-[#0E1424] px-2.5 py-1.5 font-mono text-base text-[#EDE6D6] focus:border-[#B89B5E] focus:outline-none sm:text-xs"
               >
                 {MONTH_NAMES.map((label, idx) => (
                   <option key={label} value={idx + 1}>
@@ -367,7 +367,7 @@ export default function SkyInputForm({
                   setDraftYear(e.target.value.replace(/[^\d]/g, ""));
                   setFormError(null);
                 }}
-                className="w-full border border-[#EDE6D6]/25 bg-[#0E1424] px-2.5 py-1.5 text-center font-mono text-xs text-[#EDE6D6] focus:border-[#B89B5E] focus:outline-none"
+                className="w-full border border-[#EDE6D6]/25 bg-[#0E1424] px-2.5 py-1.5 text-center font-mono text-base text-[#EDE6D6] focus:border-[#B89B5E] focus:outline-none sm:text-xs"
                 required
               />
             </div>
@@ -389,7 +389,7 @@ export default function SkyInputForm({
               setDraftTime(e.target.value);
               setFormError(null);
             }}
-            className="mt-1 w-full border border-[#EDE6D6]/25 bg-[#0E1424] px-2.5 py-1.5 font-mono text-xs text-[#EDE6D6] focus:border-[#B89B5E] focus:outline-none"
+            className="mt-1 w-full border border-[#EDE6D6]/25 bg-[#0E1424] px-2.5 py-1.5 font-mono text-base text-[#EDE6D6] focus:border-[#B89B5E] focus:outline-none sm:text-xs"
             required
           />
         </div>
@@ -424,7 +424,8 @@ export default function SkyInputForm({
                 setDropdownOpen(false);
               }
             }}
-            onFocus={() => {
+            onFocus={(e) => {
+              e.currentTarget.scrollIntoView({ block: "nearest", behavior: "smooth" });
               if (results.length > 0 || searchError || searching) {
                 setDropdownOpen(true);
               }
@@ -432,7 +433,7 @@ export default function SkyInputForm({
             onKeyDown={handlePlaceKeyDown}
             placeholder="Search city or town..."
             autoComplete="off"
-            className="mt-1 w-full border border-[#EDE6D6]/25 bg-[#0E1424] px-2.5 py-1.5 font-mono text-xs text-[#EDE6D6] placeholder:text-[#EDE6D6]/40 focus:border-[#B89B5E] focus:outline-none"
+            className="mt-1 w-full border border-[#EDE6D6]/25 bg-[#0E1424] px-2.5 py-1.5 font-mono text-base text-[#EDE6D6] placeholder:text-[#EDE6D6]/40 focus:border-[#B89B5E] focus:outline-none sm:text-xs"
           />
 
           {dropdownOpen && (
@@ -513,8 +514,14 @@ export default function SkyInputForm({
             maxLength={240}
             value={draftCaption}
             onChange={(e) => setDraftCaption(e.target.value)}
+            onFocus={(e) =>
+              e.currentTarget.scrollIntoView({
+                block: "nearest",
+                behavior: "smooth",
+              })
+            }
             placeholder="e.g. A winter evening"
-            className="mt-1 w-full border border-[#EDE6D6]/25 bg-[#0E1424] px-2.5 py-1.5 font-mono text-xs text-[#EDE6D6] placeholder:text-[#EDE6D6]/35 focus:border-[#B89B5E] focus:outline-none"
+            className="mt-1 w-full border border-[#EDE6D6]/25 bg-[#0E1424] px-2.5 py-1.5 font-mono text-base text-[#EDE6D6] placeholder:text-[#EDE6D6]/35 focus:border-[#B89B5E] focus:outline-none sm:text-xs"
           />
         </div>
 

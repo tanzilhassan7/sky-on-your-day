@@ -33,13 +33,15 @@ import {
   getTwilightStateInfo,
 } from "./scene/twilight";
 import type { SkyTransitionState } from "./scene/transitionTypes";
+import dynamic from "next/dynamic";
 import SkyInputForm, {
   formatDisplayDate,
   type SkyFormSubmitPayload,
 } from "./ui/SkyInputForm";
 import DaytimeNotice from "./ui/DaytimeNotice";
 import ConstellationCard from "./ui/ConstellationCard";
-import PosterModal from "./ui/PosterModal";
+
+const PosterModal = dynamic(() => import("./ui/PosterModal"), { ssr: false });
 
 const emptySubscribe = () => () => {};
 const DIRECTIONS: CardinalDirection[] = ["N", "E", "S", "W"];
@@ -397,7 +399,7 @@ export default function SkyViewer() {
           showStars={showStars}
           forceShowStars={showStarsInDaytime}
           isAnimating={isAnimating}
-          idlePaused={posterOpen || activeConstellation !== null}
+          idlePaused={formExpanded || posterOpen || activeConstellation !== null}
           viewAzDeg={viewAzDeg}
           viewAltDeg={viewAltDeg}
           fovDeg={fovDeg}

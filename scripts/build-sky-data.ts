@@ -500,14 +500,37 @@ async function main() {
       s.ci !== null ? Number(s.ci.toFixed(2)) : null,
     ]);
 
+  // Minimal bright-star set (mag <= 2.3 + Polaris/Kochab) for zero-wait frame-0 trails & labels
+  const brightSubset = stars.filter(
+    (s) => s.mag <= 2.3 || s.hip === 11767 || s.hip === 72607
+  );
+
+  // Pack mag <= 8.0 catalog into 12-byte/star little-endian binary (0.00001h / 0.00001° precision)
+  const binBuf = Buffer.allocUnsafe(deepStarsTuples.length * 12);
+  for (let i = 0; i < deepStarsTuples.length; i++) {
+    const [ra, dec, mag, ci] = deepStarsTuples[i];
+    const off = i * 12;
+    binBuf.writeInt32LE(Math.round(ra * 100_000), off);
+    binBuf.writeInt32LE(Math.round(dec * 100_000), off + 4);
+    binBuf.writeInt16LE(Math.round(mag * 100), off + 8);
+    binBuf.writeInt16LE(ci !== null ? Math.round(ci * 100) : 32767, off + 10);
+  }
+
   const hygStars = parseHygStars(hygCsv, 6.5);
   const constellations = buildConstellations(linesJson, metaJson, hygStars);
   const milkyWay = buildMilkyWay(mwJson);
 
+  const publicDataDir = path.resolve(process.cwd(), "public/data");
   fs.mkdirSync(OUT_DIR, { recursive: true });
+  fs.mkdirSync(publicDataDir, { recursive: true });
   fs.writeFileSync(
     path.join(OUT_DIR, "stars.json"),
     JSON.stringify(stars),
+    "utf8"
+  );
+  fs.writeFileSync(
+    path.join(OUT_DIR, "bright-stars.json"),
+    JSON.stringify(brightSubset),
     "utf8"
   );
   fs.writeFileSync(
@@ -515,6 +538,7 @@ async function main() {
     JSON.stringify(deepStarsTuples),
     "utf8"
   );
+  fs.writeFileSync(path.join(publicDataDir, "stars-deep.bin"), binBuf);
   fs.writeFileSync(
     path.join(OUT_DIR, "constellations.json"),
     JSON.stringify(constellations),
@@ -527,7 +551,7 @@ async function main() {
   );
 
   console.log(
-    `Exported ${stars.length} bright stars (mag<=6.5), ${deepStarsTuples.length} deep stars (mag<=8.0), ${constellations.length} constellation entries, and ${milkyWay.length} Milky Way layers to src/data/.`
+    `Exported ${stars.length} bright stars (mag<=6.5), ${brightSubset.length} frame-0 bright stars, ${deepStarsTuples.length} deep stars (mag<=8.0 JSON + ${binBuf.length}B .bin), ${constellations.length} constellation entries, and ${milkyWay.length} Milky Way layers.`
   );
 }
 

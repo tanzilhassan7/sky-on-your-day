@@ -31,7 +31,7 @@ THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND 
 ```
 
 ### 3. NASA SVS Deep Star Maps 2020 (Milky Way Map)
-- **Source**: NASA Scientific Visualization Studio (`SVS-4851`) — https://svs.gsfc.nasa.gov/4851 (`milkyway_2020_4k.exr`, celestial ICRF/J2000 equatorial projection, converted to 4K WebP)
+- **Source**: NASA Scientific Visualization Studio (`SVS-4851`) — https://svs.gsfc.nasa.gov/4851 (`milkyway_2020_4k.exr`, celestial ICRF/J2000 equatorial projection, converted to 2K WebP for fast initial load)
 - **Credit**: NASA/Goddard Space Flight Center Scientific Visualization Studio; Gaia DR2: ESA/Gaia/DPAC
 - **Usage Guidelines**: Used under NASA Media Usage Guidelines (publicly available NASA scientific visualizations may be reproduced with source credit and without implying NASA endorsement or using NASA insignia/seal/logotype).
 

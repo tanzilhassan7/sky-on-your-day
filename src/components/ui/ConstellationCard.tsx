@@ -21,7 +21,7 @@ export default function ConstellationCard({
     <div
       role="status"
       aria-live="polite"
-      className="pointer-events-none absolute bottom-24 left-1/2 z-30 w-[min(320px,calc(100vw-24px))] -translate-x-1/2 border border-[#B89B5E]/60 bg-[#07080C]/92 px-4 py-2.5 text-center sm:bottom-auto sm:top-4 sm:w-auto sm:min-w-[230px]"
+      className="pointer-events-none absolute bottom-24 left-1/2 z-30 w-[min(320px,calc(100vw-24px))] -translate-x-1/2 border border-[#B89B5E]/60 bg-[#07080C]/92 px-4 py-2.5 text-center sm:bottom-16 lg:bottom-auto lg:top-4 lg:w-auto lg:min-w-[230px]"
     >
       <div className="flex items-baseline justify-center gap-2">
         <span className="font-serif text-[22px] leading-none tracking-tight text-[#EDE6D6]">

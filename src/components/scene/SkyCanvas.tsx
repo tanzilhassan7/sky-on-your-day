@@ -73,12 +73,12 @@ export default function SkyCanvas({
   );
 
   return (
-    <div style={{ position: "relative", width: "100%", height: "100%" }}>
+    <div style={{ position: "relative", width: "100%", height: "100%", touchAction: "none" }}>
       <Canvas
         dpr={[1, 2]}
         camera={{ position: [0, 0, 0], fov: fovDeg, near: 0.1, far: 1000 }}
         gl={{ antialias: true, powerPreference: "high-performance" }}
-        style={{ width: "100%", height: "100%", display: "block" }}
+        style={{ width: "100%", height: "100%", display: "block", touchAction: "none" }}
       >
         <color attach="background" args={["#040509"]} />
         <SkyCameraRig

@@ -16,3 +16,15 @@ export interface SkyTransitionState {
   prevSky: SkyState | null;
   targetSky: SkyState | null;
 }
+
+export interface CameraMotionState {
+  yawRad: number;
+  pitchRad: number;
+  /** Damped normalized pointer offset [-1, 1] */
+  parallaxX: number;
+  parallaxY: number;
+  /** Active drag/inertia angular velocity (rad/s) */
+  velYawRad: number;
+  velPitchRad: number;
+  reducedMotion: boolean;
+}

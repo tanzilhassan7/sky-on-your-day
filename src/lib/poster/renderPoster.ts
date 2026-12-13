@@ -878,3 +878,43 @@ export async function renderPosterToCanvas({
 
   void RAD2DEG;
 }
+
+export interface PosterEncodeResult<T> {
+  result: T;
+  width: number;
+  height: number;
+  usedFallback: boolean;
+}
+
+/**
+ * Attempts poster encoding at full A3 resolution (3508 x 4961) and automatically
+ * falls back to 2480 x 3508 when a browser rejects or clamps the larger canvas.
+ */
+export async function encodePosterWithFallback<T>(
+  tryEncodeAtSize: (width: number, height: number) => Promise<T | null>
+): Promise<PosterEncodeResult<T> | null> {
+  const primary = await tryEncodeAtSize(POSTER_WIDTH, POSTER_HEIGHT);
+  if (primary) {
+    return {
+      result: primary,
+      width: POSTER_WIDTH,
+      height: POSTER_HEIGHT,
+      usedFallback: false,
+    };
+  }
+
+  const fallback = await tryEncodeAtSize(
+    FALLBACK_POSTER_WIDTH,
+    FALLBACK_POSTER_HEIGHT
+  );
+  if (fallback) {
+    return {
+      result: fallback,
+      width: FALLBACK_POSTER_WIDTH,
+      height: FALLBACK_POSTER_HEIGHT,
+      usedFallback: true,
+    };
+  }
+
+  return null;
+}

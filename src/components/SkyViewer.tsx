@@ -397,6 +397,7 @@ export default function SkyViewer() {
           showStars={showStars}
           forceShowStars={showStarsInDaytime}
           isAnimating={isAnimating}
+          idlePaused={posterOpen || activeConstellation !== null}
           viewAzDeg={viewAzDeg}
           viewAltDeg={viewAltDeg}
           fovDeg={fovDeg}

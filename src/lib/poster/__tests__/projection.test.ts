@@ -13,7 +13,7 @@ import {
   projectHorizontalToStereographic,
   stereographicToCanvasPx,
 } from "../projection";
-import { buildPosterFilename } from "../renderPoster";
+import { buildPosterFilename, encodePosterWithFallback } from "../renderPoster";
 
 const STARS = starsData as StarRecord[];
 
@@ -129,5 +129,23 @@ describe("Poster looking-up stereographic projection", () => {
     expect(fn.endsWith(".png")).toBe(true);
     const stem = fn.slice(0, -4);
     expect(/^[a-zA-Z0-9 -]+$/.test(stem)).toBe(true);
+  });
+
+  it("falls back from 3508x4961 to 2480x3508 when the larger canvas fails or is clamped", async () => {
+    const attempted: Array<[number, number]> = [];
+    const fallbackOut = await encodePosterWithFallback(async (w, h) => {
+      attempted.push([w, h]);
+      if (w === 3508 && h === 4961) return null;
+      return { mockBlobSize: 1234 };
+    });
+
+    expect(attempted).toEqual([
+      [3508, 4961],
+      [2480, 3508],
+    ]);
+    expect(fallbackOut).not.toBeNull();
+    expect(fallbackOut!.usedFallback).toBe(true);
+    expect(fallbackOut!.width).toBe(2480);
+    expect(fallbackOut!.height).toBe(3508);
   });
 });

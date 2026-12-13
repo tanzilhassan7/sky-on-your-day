@@ -4,12 +4,20 @@ import { useEffect, useRef } from "react";
 import * as THREE from "three";
 import { useFrame, useThree } from "@react-three/fiber";
 import { MAX_FOV_DEG, MIN_FOV_DEG } from "@/store/useSkyStore";
+import {
+  clampPitchRad,
+  clampSigned,
+  MAX_INERTIA_SPEED_RAD_S,
+  MAX_PITCH_RAD,
+  MIN_PITCH_RAD,
+  stepCameraTargets,
+} from "./cameraMotion";
+import type { CameraMotionState } from "./transitionTypes";
 
 const DEG2RAD = Math.PI / 180;
 const RAD2DEG = 180 / Math.PI;
 const PARALLAX_AMPLITUDE_RAD = 1.2 * DEG2RAD;
-const MIN_PITCH_RAD = -8 * DEG2RAD;
-const MAX_PITCH_RAD = Math.PI / 2 - 0.03;
+const INERTIA_RELEASE_WINDOW_MS = 95;
 
 interface SkyCameraRigProps {
   viewAzDeg: number;
@@ -17,6 +25,8 @@ interface SkyCameraRigProps {
   fovDeg: number;
   viewVersion: number;
   reducedMotion: boolean;
+  idlePaused: boolean;
+  cameraMotionRef: React.RefObject<CameraMotionState>;
   onCameraChange?: (azDeg: number, altDeg: number, fovDeg: number) => void;
 }
 
@@ -26,6 +36,8 @@ export default function SkyCameraRig({
   fovDeg,
   viewVersion,
   reducedMotion,
+  idlePaused,
+  cameraMotionRef,
   onCameraChange,
 }: SkyCameraRigProps) {
   const { gl } = useThree();
@@ -37,13 +49,26 @@ export default function SkyCameraRig({
   const pitchRef = useRef(viewAltDeg * DEG2RAD);
   const fovRef = useRef(fovDeg);
 
-  // Subtle mouse-move parallax
+  // Subtle normalized pointer parallax [-1, 1]
   const pointerNormRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
-  const parallaxRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+  const parallaxNormRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
 
-  // Pointer drag + pinch zoom tracking
-  const pointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
+  // Pointer drag, inertia velocity, and pinch zoom tracking
+  const pointersRef = useRef<
+    Map<number, { x: number; y: number; tMs: number; totalDist: number }>
+  >(new Map());
   const pinchDistRef = useRef<number | null>(null);
+  const dragVelRef = useRef<{ yaw: number; pitch: number; lastMoveMs: number }>({
+    yaw: 0,
+    pitch: 0,
+    lastMoveMs: 0,
+  });
+  const inertiaVelRef = useRef<{ yaw: number; pitch: number }>({
+    yaw: 0,
+    pitch: 0,
+  });
+  const lastInteractionMsRef = useRef<number>(0);
+
   const lastReportRef = useRef<{ az: number; alt: number; fov: number }>({
     az: viewAzDeg,
     alt: viewAltDeg,
@@ -51,10 +76,18 @@ export default function SkyCameraRig({
   });
   const lookTarget = useRef(new THREE.Vector3());
 
+  // Clear inertia when user switches to reduced motion
+  useEffect(() => {
+    if (reducedMotion) {
+      inertiaVelRef.current = { yaw: 0, pitch: 0 };
+      dragVelRef.current = { yaw: 0, pitch: 0, lastMoveMs: 0 };
+    }
+  }, [reducedMotion]);
+
   // Sync camera immediately when store preset / URL query changes
   useEffect(() => {
     const yaw = viewAzDeg * DEG2RAD;
-    const pitch = Math.max(MIN_PITCH_RAD, Math.min(MAX_PITCH_RAD, viewAltDeg * DEG2RAD));
+    const pitch = clampPitchRad(viewAltDeg * DEG2RAD);
     const clampedFov = Math.max(MIN_FOV_DEG, Math.min(MAX_FOV_DEG, fovDeg));
 
     targetYawRef.current = yaw;
@@ -63,6 +96,10 @@ export default function SkyCameraRig({
     yawRef.current = yaw;
     pitchRef.current = pitch;
     fovRef.current = clampedFov;
+    inertiaVelRef.current = { yaw: 0, pitch: 0 };
+    dragVelRef.current = { yaw: 0, pitch: 0, lastMoveMs: 0 };
+    lastInteractionMsRef.current =
+      typeof performance !== "undefined" ? performance.now() : 0;
 
     const azNorm = ((viewAzDeg % 360) + 360) % 360;
     lastReportRef.current = { az: azNorm, alt: viewAltDeg, fov: clampedFov };
@@ -81,7 +118,17 @@ export default function SkyCameraRig({
     };
 
     const onPointerDown = (e: PointerEvent) => {
-      pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      const now = performance.now();
+      pointersRef.current.set(e.pointerId, {
+        x: e.clientX,
+        y: e.clientY,
+        tMs: now,
+        totalDist: 0,
+      });
+      inertiaVelRef.current = { yaw: 0, pitch: 0 };
+      dragVelRef.current = { yaw: 0, pitch: 0, lastMoveMs: now };
+      lastInteractionMsRef.current = now;
+
       if (pointersRef.current.size === 2) {
         pinchDistRef.current = getPinchDistance();
       }
@@ -89,6 +136,7 @@ export default function SkyCameraRig({
     };
 
     const onPointerMove = (e: PointerEvent) => {
+      const now = performance.now();
       const rect = dom.getBoundingClientRect();
       if (rect.width > 0 && rect.height > 0) {
         pointerNormRef.current = {
@@ -100,21 +148,45 @@ export default function SkyCameraRig({
       const prev = pointersRef.current.get(e.pointerId);
       if (!prev) return;
 
+      lastInteractionMsRef.current = now;
+
       if (pointersRef.current.size === 1) {
         const dx = e.clientX - prev.x;
         const dy = e.clientY - prev.y;
-        pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        const dtSec = Math.max(0.004, (now - prev.tMs) / 1000);
+        const totalDist = prev.totalDist + Math.hypot(dx, dy);
+
+        pointersRef.current.set(e.pointerId, {
+          x: e.clientX,
+          y: e.clientY,
+          tMs: now,
+          totalDist,
+        });
 
         // Scale sensitivity gently with current FOV so zoomed-in dragging feels steady
         const fovScale = fovRef.current / 74;
         const sensitivity = 0.0038 * fovScale;
-        targetYawRef.current -= dx * sensitivity;
-        targetPitchRef.current = Math.max(
-          MIN_PITCH_RAD,
-          Math.min(MAX_PITCH_RAD, targetPitchRef.current + dy * sensitivity)
-        );
+        const dYaw = -dx * sensitivity;
+        const dPitch = dy * sensitivity;
+
+        targetYawRef.current += dYaw;
+        targetPitchRef.current = clampPitchRad(targetPitchRef.current + dPitch);
+
+        const instYaw = clampSigned(dYaw / dtSec, MAX_INERTIA_SPEED_RAD_S);
+        const instPitch = clampSigned(dPitch / dtSec, MAX_INERTIA_SPEED_RAD_S);
+        const blend = 0.6;
+        dragVelRef.current = {
+          yaw: dragVelRef.current.yaw * (1 - blend) + instYaw * blend,
+          pitch: dragVelRef.current.pitch * (1 - blend) + instPitch * blend,
+          lastMoveMs: now,
+        };
       } else if (pointersRef.current.size === 2) {
-        pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        pointersRef.current.set(e.pointerId, {
+          x: e.clientX,
+          y: e.clientY,
+          tMs: now,
+          totalDist: prev.totalDist,
+        });
         const nextDist = getPinchDistance();
         if (nextDist && pinchDistRef.current) {
           const delta = pinchDistRef.current - nextDist;
@@ -128,10 +200,32 @@ export default function SkyCameraRig({
     };
 
     const onPointerUp = (e: PointerEvent) => {
+      const prev = pointersRef.current.get(e.pointerId);
+      const wasSinglePointer = pointersRef.current.size === 1;
       pointersRef.current.delete(e.pointerId);
+
+      const now = performance.now();
       if (pointersRef.current.size < 2) {
         pinchDistRef.current = null;
       }
+
+      if (
+        wasSinglePointer &&
+        prev &&
+        prev.totalDist > 6 &&
+        now - dragVelRef.current.lastMoveMs <= INERTIA_RELEASE_WINDOW_MS
+      ) {
+        inertiaVelRef.current = {
+          yaw: dragVelRef.current.yaw,
+          pitch: dragVelRef.current.pitch,
+        };
+      } else if (pointersRef.current.size === 0) {
+        inertiaVelRef.current = { yaw: 0, pitch: 0 };
+      }
+
+      dragVelRef.current = { yaw: 0, pitch: 0, lastMoveMs: now };
+      lastInteractionMsRef.current = now;
+
       if (dom.hasPointerCapture(e.pointerId)) {
         dom.releasePointerCapture(e.pointerId);
       }
@@ -143,6 +237,7 @@ export default function SkyCameraRig({
 
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
+      lastInteractionMsRef.current = performance.now();
       targetFovRef.current = Math.max(
         MIN_FOV_DEG,
         Math.min(MAX_FOV_DEG, targetFovRef.current + e.deltaY * 0.035)
@@ -168,6 +263,27 @@ export default function SkyCameraRig({
 
   useFrame((state, delta) => {
     const dt = Math.min(delta, 0.05);
+    const nowMs = performance.now();
+    const isDragging = pointersRef.current.size > 0;
+    const secondsSinceInteraction =
+      Math.max(0, nowMs - lastInteractionMsRef.current) / 1000;
+
+    const stepped = stepCameraTargets({
+      dt,
+      targetYawRad: targetYawRef.current,
+      targetPitchRad: targetPitchRef.current,
+      velYawRad: inertiaVelRef.current.yaw,
+      velPitchRad: inertiaVelRef.current.pitch,
+      reducedMotion,
+      isDragging,
+      idlePaused,
+      secondsSinceInteraction,
+    });
+    targetYawRef.current = stepped.targetYawRad;
+    targetPitchRef.current = stepped.targetPitchRad;
+    inertiaVelRef.current.yaw = stepped.velYawRad;
+    inertiaVelRef.current.pitch = stepped.velPitchRad;
+
     const damp = reducedMotion ? 1 : 1 - Math.exp(-12 * dt);
     const parallaxDamp = reducedMotion ? 0 : 1 - Math.exp(-5 * dt);
 
@@ -176,13 +292,13 @@ export default function SkyCameraRig({
     fovRef.current += (targetFovRef.current - fovRef.current) * damp;
 
     if (reducedMotion) {
-      parallaxRef.current.x = 0;
-      parallaxRef.current.y = 0;
+      parallaxNormRef.current.x = 0;
+      parallaxNormRef.current.y = 0;
     } else {
-      const targetPx = pointerNormRef.current.x * PARALLAX_AMPLITUDE_RAD;
-      const targetPy = -pointerNormRef.current.y * PARALLAX_AMPLITUDE_RAD;
-      parallaxRef.current.x += (targetPx - parallaxRef.current.x) * parallaxDamp;
-      parallaxRef.current.y += (targetPy - parallaxRef.current.y) * parallaxDamp;
+      parallaxNormRef.current.x +=
+        (pointerNormRef.current.x - parallaxNormRef.current.x) * parallaxDamp;
+      parallaxNormRef.current.y +=
+        (-pointerNormRef.current.y - parallaxNormRef.current.y) * parallaxDamp;
     }
 
     const activeCam = state.camera;
@@ -194,11 +310,15 @@ export default function SkyCameraRig({
       activeCam.updateProjectionMatrix();
     }
 
+    // Camera stays strictly centered at origin so celestial coordinates remain exact
     activeCam.position.set(0, 0, 0);
-    const yaw = yawRef.current + parallaxRef.current.x;
+    const yaw = yawRef.current + parallaxNormRef.current.x * PARALLAX_AMPLITUDE_RAD;
     const pitch = Math.max(
       MIN_PITCH_RAD,
-      Math.min(MAX_PITCH_RAD, pitchRef.current + parallaxRef.current.y)
+      Math.min(
+        MAX_PITCH_RAD,
+        pitchRef.current + parallaxNormRef.current.y * PARALLAX_AMPLITUDE_RAD
+      )
     );
     const cosP = Math.cos(pitch);
     lookTarget.current.set(
@@ -207,6 +327,14 @@ export default function SkyCameraRig({
       -cosP * Math.cos(yaw)
     );
     activeCam.lookAt(lookTarget.current);
+
+    cameraMotionRef.current.yawRad = yaw;
+    cameraMotionRef.current.pitchRad = pitch;
+    cameraMotionRef.current.parallaxX = parallaxNormRef.current.x;
+    cameraMotionRef.current.parallaxY = parallaxNormRef.current.y;
+    cameraMotionRef.current.velYawRad = inertiaVelRef.current.yaw;
+    cameraMotionRef.current.velPitchRad = inertiaVelRef.current.pitch;
+    cameraMotionRef.current.reducedMotion = reducedMotion;
 
     if (onCameraChange) {
       const azDeg = (((yawRef.current * RAD2DEG) % 360) + 360) % 360;

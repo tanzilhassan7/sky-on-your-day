@@ -17,13 +17,14 @@ import {
   LabelProjector,
   useSkyOverlayLabels,
 } from "./ProjectedLabelsLayer";
-import type { SkyTransitionState } from "./transitionTypes";
+import type { CameraMotionState, SkyTransitionState } from "./transitionTypes";
 
 interface SkyCanvasProps {
   sky: SkyState;
   showStars: boolean;
   forceShowStars: boolean;
   isAnimating?: boolean;
+  idlePaused?: boolean;
   viewAzDeg: number;
   viewAltDeg: number;
   fovDeg: number;
@@ -40,6 +41,7 @@ export default function SkyCanvas({
   showStars,
   forceShowStars,
   isAnimating = false,
+  idlePaused = false,
   viewAzDeg,
   viewAltDeg,
   fovDeg,
@@ -51,6 +53,15 @@ export default function SkyCanvas({
   onActiveConstellationChange,
 }: SkyCanvasProps) {
   const overlayRef = useRef<HTMLDivElement>(null);
+  const cameraMotionRef = useRef<CameraMotionState>({
+    yawRad: (viewAzDeg * Math.PI) / 180,
+    pitchRad: (viewAltDeg * Math.PI) / 180,
+    parallaxX: 0,
+    parallaxY: 0,
+    velYawRad: 0,
+    velPitchRad: 0,
+    reducedMotion,
+  });
   const constellationsInteractive = areConstellationsInteractive(
     sky.sun.altitudeDeg,
     forceShowStars
@@ -76,6 +87,8 @@ export default function SkyCanvas({
           fovDeg={fovDeg}
           viewVersion={viewVersion}
           reducedMotion={reducedMotion}
+          idlePaused={idlePaused || isAnimating}
+          cameraMotionRef={cameraMotionRef}
           onCameraChange={onCameraChange}
         />
         <SkyDome
@@ -123,6 +136,7 @@ export default function SkyCanvas({
           sunAltitudeDeg={sky.sun.altitudeDeg}
           forceShowStars={forceShowStars}
           transitionRef={transitionRef}
+          cameraMotionRef={cameraMotionRef}
         />
         <LabelProjector items={overlayLabels} containerRef={overlayRef} />
         <Effects />

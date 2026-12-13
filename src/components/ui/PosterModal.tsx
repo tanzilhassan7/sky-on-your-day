@@ -4,8 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import type { SkyState } from "@/lib/astronomy";
 import {
   buildPosterFilename,
-  FALLBACK_POSTER_HEIGHT,
-  FALLBACK_POSTER_WIDTH,
+  encodePosterWithFallback,
   POSTER_HEIGHT,
   POSTER_WIDTH,
   renderPosterToCanvas,
@@ -120,27 +119,16 @@ export default function PosterModal({
     setExportStatus("Rendering A3 300 dpi chart (3508 × 4961)…");
 
     try {
-      let encoded = await tryEncodePosterPng(
-        sky,
-        caption,
-        theme,
-        includeStars,
-        POSTER_WIDTH,
-        POSTER_HEIGHT
-      );
-      let usedFallback = false;
-
-      if (!encoded) {
-        usedFallback = true;
-        encoded = await tryEncodePosterPng(
+      const encoded = await encodePosterWithFallback((targetWidth, targetHeight) =>
+        tryEncodePosterPng(
           sky,
           caption,
           theme,
           includeStars,
-          FALLBACK_POSTER_WIDTH,
-          FALLBACK_POSTER_HEIGHT
-        );
-      }
+          targetWidth,
+          targetHeight
+        )
+      );
 
       if (!encoded) {
         throw new Error("Browser failed to encode poster PNG");
@@ -151,7 +139,7 @@ export default function PosterModal({
         sky.time.localDate,
         theme
       );
-      const url = URL.createObjectURL(encoded.blob);
+      const url = URL.createObjectURL(encoded.result.blob);
       const link = document.createElement("a");
       link.href = url;
       link.download = filename;
@@ -161,7 +149,7 @@ export default function PosterModal({
       setTimeout(() => URL.revokeObjectURL(url), 4000);
 
       setExportStatus(
-        usedFallback
+        encoded.usedFallback
           ? `Canvas limit reached — downloaded fallback ${encoded.width} × ${encoded.height} PNG (${filename})`
           : `Downloaded ${encoded.width} × ${encoded.height} PNG (${filename})`
       );
